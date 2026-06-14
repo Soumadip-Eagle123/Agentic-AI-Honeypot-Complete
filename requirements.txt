@@ -30,3 +30,8 @@ seaborn>=0.12.0
 # Utilities
 joblib>=1.3.0
 tqdm>=4.65.0
+
+# Layer 7 API & UI Boundary Extensions
+uvicorn>=0.28.0
+jinja2>=3.1.3
+aiofiles>=23.2.0

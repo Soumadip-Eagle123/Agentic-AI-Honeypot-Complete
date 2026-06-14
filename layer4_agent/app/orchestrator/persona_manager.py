@@ -32,7 +32,7 @@ PERSONAS = {
 ACTIVE_PERSONA = "Margaret"
 
 
-def get_persona(name: str = ACTIVE_PERSONA) -> dict:
+def get_persona(name: str = ACTIVE_PERSONA) -> dict: # I think, should not pass a name here!
     """Returns the full persona profile by name."""
     persona = PERSONAS.get(name)
     if not persona:

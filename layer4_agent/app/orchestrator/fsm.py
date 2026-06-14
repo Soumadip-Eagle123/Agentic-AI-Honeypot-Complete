@@ -28,7 +28,7 @@ def active_honeypot_node(state: HoneypotGraphState):
     agent_response_text = agent_core.run_query(
         initial_prompt=last_human_message,
         system_instruction_override=dynamic_instruction,
-        max_turns=3
+        max_turns=3 # why only 3 turns here ? hmmmm ....
     )
 
     return {

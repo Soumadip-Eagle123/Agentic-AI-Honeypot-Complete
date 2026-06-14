@@ -52,7 +52,7 @@ async def evaluate_layer3_rules(raw_packet: dict) -> str:
 
     print(f"🔍 [LAYER 3 DEBUG] text='{text_content[:50]}' | p_scam={p_scam_computed} | turns={turns} | tactic={tactic}")
     
-    memory_manager = ShortTermMemory(session_id=user_id, channel="telegram")
+    memory_manager = ShortTermMemory(session_id=user_id, channel="telegram") 
     memory_manager.add_turn(sender="scammer", message=text_content, p_scam=p_scam_computed)
 
     if turns <= 1 and p_scam_computed < 0.70:
