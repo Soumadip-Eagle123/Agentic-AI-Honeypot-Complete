@@ -8,7 +8,7 @@ from typing import List
 import spacy
 
 from layer4_agent.app.memory.sqlite_store import get_conversation, save_report
-from layer4_agent.app.orchestrator.persona_manager import get_active_persona_name
+from layer4_agent.app.orchestrator.persona_manager import is_agent_message
 from layer5_intelligence.schemas import (
     IntelligenceReport, EntitiesSchema, TimelineSchema, SCHEMA_VERSION
 )
@@ -106,7 +106,7 @@ def extract_tactics(conversation: List[dict]) -> List[str]:
     # Only scammer messages (not agent)
     scammer_text = " ".join([
         t["message"] for t in conversation
-        if t["sender"].lower() not in ["margaret", "agent", "honeypot"]
+        if not is_agent_message(t["sender"])
     ]).lower()
 
     detected = []
@@ -126,7 +126,7 @@ def reconstruct_timeline(conversation: List[dict]) -> TimelineSchema:
 
     scammer_turns = [
         t for t in conversation
-        if t["sender"].lower() not in ["margaret", "agent", "honeypot"]
+        if not is_agent_message(t["sender"])
     ]
 
     if not scammer_turns:
@@ -207,6 +207,9 @@ def run_extraction(session_id: str, final_p_scam: float) -> dict:
     # Merge any additional tactics from LLM
     all_tactics = list(set(tactics + llm_data.get("additional_tactics", [])))
 
+    agent_turns = [t["sender"] for t in conversation if is_agent_message(t["sender"])]
+    used_persona = agent_turns[0] if agent_turns else "Margaret"
+
     report = IntelligenceReport(
         session_id=session_id,
         timestamp=datetime.now().isoformat(),
@@ -216,7 +219,7 @@ def run_extraction(session_id: str, final_p_scam: float) -> dict:
         tactics=all_tactics,
         timeline=timeline,
         conversation_turns=len(conversation),
-        agent_persona_used=get_active_persona_name(),
+        agent_persona_used=used_persona,
         raw_conversation=[
             {"sender": t["sender"], "message": t["message"], "timestamp": t["timestamp"]}
             for t in conversation
