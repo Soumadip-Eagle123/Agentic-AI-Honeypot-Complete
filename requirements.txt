@@ -15,6 +15,7 @@ langchain-google-genai
 langchain-tavily
 google-generativeai
 ollama>=0.2.0
+langgraph
 
 # =============================================================================
 # Telegram Bot

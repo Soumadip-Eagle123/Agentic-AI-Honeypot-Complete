@@ -63,12 +63,42 @@ async def evaluate_layer3_rules(raw_packet: dict) -> str:
         force_graph_score = p_scam_computed
 
     # 🟢 FIXED: Removed duplicate keys payload conflict override here
+    tactic_lower = tactic.lower()
+    if "tech" in tactic_lower or "support" in tactic_lower:
+        selected_persona = "Raj"
+    elif "crypto" in tactic_lower or "romance" in tactic_lower or "freelance" in tactic_lower:
+        selected_persona = "Chloe"
+    elif "investment" in tactic_lower or "ponzi" in tactic_lower or "yield" in tactic_lower:
+        selected_persona = "Arthur"
+    elif "job" in tactic_lower or "recruiter" in tactic_lower or "work from home" in tactic_lower:
+        selected_persona = "Sam"
+    elif "delivery" in tactic_lower or "usps" in tactic_lower or "fedex" in tactic_lower or "package" in tactic_lower:
+        selected_persona = "Linda"
+    elif "refund" in tactic_lower or "amazon" in tactic_lower or "paypal" in tactic_lower:
+        selected_persona = "Kevin"
+    elif "lottery" in tactic_lower or "prize" in tactic_lower or "sweepstakes" in tactic_lower or "winner" in tactic_lower:
+        selected_persona = "Betty"
+    elif "tax" in tactic_lower or "irs" in tactic_lower or "government" in tactic_lower:
+        selected_persona = "David"
+    elif "charity" in tactic_lower or "donation" in tactic_lower or "fundraiser" in tactic_lower:
+        selected_persona = "Susan"
+    elif "extortion" in tactic_lower or "blackmail" in tactic_lower or "sextortion" in tactic_lower:
+        selected_persona = "Mark"
+    elif "grandparent" in tactic_lower or "family" in tactic_lower or "emergency" in tactic_lower:
+        selected_persona = "George"
+    elif "loan" in tactic_lower or "debt" in tactic_lower or "credit" in tactic_lower:
+        selected_persona = "Jessica"
+    elif "visa" in tactic_lower or "immigration" in tactic_lower or "customs" in tactic_lower:
+        selected_persona = "Ali"
+    else:
+        selected_persona = "Margaret"
+
     layer4_input_context = {
         "user_id": user_id,
         "message_text": text_content,
         "scam_probability": force_graph_score,
         "system_prompt_template": HONEYPOT_SYSTEM_PROMPT,
-        "current_persona": "Margaret",
+        "current_persona": selected_persona,
         "turn_count": turns,
         "strategy_tactic": tactic
     }
@@ -76,7 +106,7 @@ async def evaluate_layer3_rules(raw_packet: dict) -> str:
     print(f"🔄 [LAYER 3] Rules evaluated. Handing native payload to Layer 4 Local LLaMA-3 machine...")
     final_persona_reply = execute_layer4_cascade(HONEYPOT_STATE_MACHINE, layer4_input_context)
 
-    memory_manager.add_turn(sender="Margaret", message=final_persona_reply, p_scam=force_graph_score)
+    memory_manager.add_turn(sender=selected_persona, message=final_persona_reply, p_scam=force_graph_score)
 
     if force_graph_score >= 0.70 and turns >= 3:
         print(f"\n🕵️‍♂️ [LAYER 5] Extracting Cybersecurity Intelligence Profile (Local LLaMA-3 Engine)...")
