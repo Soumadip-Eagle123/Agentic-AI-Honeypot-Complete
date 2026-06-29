@@ -15,4 +15,7 @@ def detect_language(text):
 
     prediction = MODEL.predict([text])[0]
 
-    return LANGUAGE_MAP[prediction]
+    return {
+       "prediction": prediction,
+       "script_tag": LANGUAGE_MAP[prediction]
+    }

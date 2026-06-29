@@ -10,7 +10,6 @@ import sys
 import time
 import logging
 import asyncio
-import torch
 from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 from telegram.constants import ChatAction
@@ -65,12 +64,16 @@ async def handle_incoming_message(update: Update, context: ContextTypes.DEFAULT_
     session["turns"] += 1
     
     # 1. PERIMETER TRANSLATION: Detect and Normalize to English
-    target_script_tag = detect_language(raw_text)
-    session["detected_script"] = target_script_tag
+    language_info = detect_language(raw_text)
+
+    session["detected_script"] = language_info["script_tag"]
+
     normalized_english_text = translate_to_english(
        raw_text,
-       src_lang=target_script_tag
+       src_lang=language_info["script_tag"]
     )
+
+    print(f"🌍 [LANG DETECTOR] {language_info}")
     
     print(f"\n📥 [L1 FIREWALL] Raw: '{raw_text}' -> Normalized: '{normalized_english_text}'")
 
@@ -95,9 +98,15 @@ async def handle_incoming_message(update: Update, context: ContextTypes.DEFAULT_
         try:
             # 3. ORCHESTRATION & RE-LOCALIZATION
             english_reply = await _LAYER3_CALLBACK_ROUTER(raw_telemetry_packet)
-            print(f"DEBUG: Detected script tag: {session['detected_script']}")
-            # Translate back to the user's original script
+            if not english_reply or "[Ingress Log]" in str(english_reply) or str(english_reply).strip() == "":
+                print(f"🤫 [L1 FIREWALL] Low scam probability detected. Passive observation active; suppression armed.")
+                return
+            print("=" * 70)
+            print(f"🌍 SCRIPT TAG : {session['detected_script']}")
+            print(f"🤖 LAYER4 ENGLISH : {english_reply}")
             final_reply = local_english_to_indic(str(english_reply), session["detected_script"])
+            print(f"🈯 FINAL LOCALIZED : {final_reply}")
+            print("=" * 70)
         finally:
             stop_heartbeat.set()
             await heartbeat_task
