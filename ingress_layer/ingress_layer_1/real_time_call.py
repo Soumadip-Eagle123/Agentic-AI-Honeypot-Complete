@@ -1,271 +1,210 @@
 """
-real_time_call.py  —  Ingress Layer: WebSocket VoIP Gateway
-============================================================
-Receives transcribed text from a telephony/VoIP gateway (e.g. Twilio, LiveKit,
-or any service that converts audio ↔ text before sending here), runs the
-honeypot LLM persona, and streams structured metadata to downstream layers.
-
-Stack:
-  API     : FastAPI + WebSocket
-  LLM     : Ollama qwen2.5:3b  (conversation-aware, per-session memory)
-  Output  : JSON responses  +  ingress_metadata_{session_id}.json per call
-
-Install:
-  pip install fastapi uvicorn ollama
-
-Run:
-  uvicorn real_time_call:app --host 0.0.0.0 --port 8000
-
-WebSocket protocol:
-  Client → Server  {"event": "transcription", "text": "...", "language": "en"}
-  Server → Client  {"event": "response", "text": "...", "language": "en",
-                    "turn_index": 3, "session_id": "..."}
-
-  Client → Server  {"event": "end_call"}
-  Server → Client  {"event": "call_ended", "metadata": {...}}
-
-Language codes accepted:  en | hi | ta | bn
+real_time_call.py  —  Hardened Ingress Layer: WebSocket VoIP Gateway (Local AI4Bharat Setup)
+========================================================================================
+Middleware perimeter using local IndicTrans2 weights to enforce standard English parsing 
+downstream across Layers 2-6 while translating replies back to regional scripts.
 """
 
+import os
 import json
 import uuid
 import datetime
-import asyncio
 from pathlib import Path
-
-import ollama
+import torch
+from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+from IndicTransToolkit import IndicProcessor
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-app = FastAPI(title="Honeypot VoIP Ingress Gateway")
+import sys
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT_DIR = os.path.abspath(os.path.join(CURRENT_DIR, "..", ".."))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
 
-# ─────────────────────────── CONFIG ───────────────────────────────────────────
+from decision_gate.router import evaluate_layer3_rules
+from layer4_agent.app.orchestrator.persona_manager import get_boot_selected_persona
 
-OLLAMA_MODEL = "qwen2.5:3b"
+app = FastAPI(title="Honeypot Multilingual Ingress Perimeter Gate")
 
-SYSTEM_PROMPT = (
-    "You are an elderly, slightly confused person answering an unexpected phone call. "
-    "You are warm but forgetful — you mix up names, misunderstand tech terms, and "
-    "sometimes go off on tangents about your day. Keep every reply to 1-2 sentences max. "
-    "Never reveal you are an AI. Respond in the SAME LANGUAGE the caller used. "
-    "If you hear Hindi, reply in Hindi. Tamil → Tamil. Bengali → Bengali. English → English."
-)
+# ─── INITIALIZE LOCAL AI4BHARAT CORE MODELS ─────────────────────────────────
 
-LANGUAGE_LABELS = {
-    "en": "English",
-    "hi": "Hindi",
-    "ta": "Tamil",
-    "bn": "Bengali",
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+print(f"⏳ Loading Local AI4Bharat IndicTrans2 Engines on engine target: {DEVICE.upper()}...")
+
+INDIC_EN_MODEL_NAME = "ai4bharat/indictrans2-indic-en-dist-200M"
+indic_en_tokenizer = AutoTokenizer.from_pretrained(INDIC_EN_MODEL_NAME, trust_remote_code=True)
+indic_en_model = AutoModelForSeq2SeqLM.from_pretrained(INDIC_EN_MODEL_NAME, trust_remote_code=True).to(DEVICE)
+
+EN_INDIC_MODEL_NAME = "ai4bharat/indictrans2-en-indic-dist-200M"
+en_indic_tokenizer = AutoTokenizer.from_pretrained(EN_INDIC_MODEL_NAME, trust_remote_code=True)
+en_indic_model = AutoModelForSeq2SeqLM.from_pretrained(EN_INDIC_MODEL_NAME, trust_remote_code=True).to(DEVICE)
+
+indic_processor = IndicProcessor(inference=True)
+print("✅ AI4Bharat Local Middleware Operational.")
+
+LANGUAGE_TAG_MAP = {
+    "hi": "hin_Deva",
+    "bn": "ben_Beng",
+    "ta": "tam_Taml",
+    "en": "eng_Latn"
 }
 
-# ─────────────────────────── METADATA STORE ───────────────────────────────────
+# ─── TRANSLATION UTILITY WORKERS ──────────────────────────────────────────────
+
+def local_indic_to_english(text: str, src_lang: str) -> str:
+    """Translates incoming regional script tokens into clean English text strings."""
+    if src_lang == "eng_Latn":
+        return text
+    try:
+        preprocessed = indic_processor.preprocess_batch([text], src_lang=src_lang, tgt_lang="eng_Latn", is_translate=True)
+        inputs = indic_en_tokenizer(preprocessed, src=True, return_tensors="pt", padding=True).to(DEVICE)
+
+        with torch.no_grad():
+            outputs = indic_en_model.generate(**inputs, num_beams=3, max_length=256)
+
+        decoded = indic_en_tokenizer.batch_decode(outputs, skip_special_tokens=True)
+        postprocessed = indic_processor.postprocess_batch(decoded, lang="eng_Latn")
+        return postprocessed[0]
+    except Exception as e:
+        print(f"⚠️ [AI4Bharat Inbound Error]: {e}")
+        return text
+
+def local_english_to_indic(text: str, tgt_lang: str) -> str:
+    """Translates the downstream character response back to the target script choice."""
+    if tgt_lang == "eng_Latn":
+        return text
+    try:
+        preprocessed = indic_processor.preprocess_batch([text], src_lang="eng_Latn", tgt_lang=tgt_lang, is_translate=True)
+        inputs = en_indic_tokenizer(preprocessed, src=True, return_tensors="pt", padding=True).to(DEVICE)
+
+        with torch.no_grad():
+            outputs = en_indic_model.generate(**inputs, num_beams=3, max_length=256)
+
+        decoded = en_indic_tokenizer.batch_decode(outputs, skip_special_tokens=True)
+        postprocessed = indic_processor.postprocess_batch(decoded, lang=tgt_lang)
+        return postprocessed[0]
+    except Exception as e:
+        print(f"⚠️ [AI4Bharat Outbound Error]: {e}")
+        return text
 
 class SessionState:
-    """
-    One instance per active WebSocket connection.
-    Holds conversation history (for LLM) and structured metadata (for downstream layers).
-    """
-
     def __init__(self, session_id: str, channel: str = "websocket_voip"):
-        self.session_id   = session_id
-        self.channel      = channel
-        self.start_time   = datetime.datetime.utcnow().isoformat()
+        self.session_id = session_id
+        self.channel = channel
+        self.start_time = datetime.datetime.utcnow().isoformat()
+        self.turns = []
+        self.suspicion_score = 0.0
+        self.target_language_tag = "eng_Latn"
 
-        # Full conversation history sent to Ollama every turn
-        self.history: list[dict] = [
-            {"role": "system", "content": SYSTEM_PROMPT}
-        ]
-
-        # Structured metadata for Scam Signal Engine / Decision Gate
-        self.turns: list[dict] = []
-
-        # Running suspicion score placeholder (populated by Signal Engine layer later)
-        self.suspicion_score: float = 0.0
-
-    def add_turn(
-        self,
-        speaker: str,
-        text: str,
-        language: str,
-        confidence: float = 1.0,
-        extra: dict | None = None,
-    ):
-        entry = {
-            "turn_index"      : len(self.turns),
-            "timestamp"       : datetime.datetime.utcnow().isoformat(),
-            "speaker"         : speaker,        # "scammer" | "agent"
-            "text"            : text,
-            "language"        : language,
-            "language_label"  : LANGUAGE_LABELS.get(language, language.upper()),
-            "confidence"      : round(confidence, 3),
-            "suspicion_score" : self.suspicion_score,  # snapshot at this turn
-        }
-        if extra:
-            entry.update(extra)
-        self.turns.append(entry)
-
-    def to_dict(self) -> dict:
-        return {
-            "session_id"      : self.session_id,
-            "channel"         : self.channel,
-            "start_time"      : self.start_time,
-            "end_time"        : datetime.datetime.utcnow().isoformat(),
-            "turn_count"      : len(self.turns),
-            "suspicion_score" : self.suspicion_score,
-            "turns"           : self.turns,
-        }
+    def add_turn(self, speaker: str, text: str, language: str):
+        self.turns.append({
+            "turn_index": len(self.turns),
+            "timestamp": datetime.datetime.utcnow().isoformat(),
+            "speaker": speaker,
+            "text": text,
+            "language": language,
+            "suspicion_score": self.suspicion_score
+        })
 
     def save(self) -> dict:
-        payload = self.to_dict()
+        payload = {
+            "session_id": self.session_id,
+            "channel": self.channel,
+            "start_time": self.start_time,
+            "end_time": datetime.datetime.utcnow().isoformat(),
+            "turn_count": len(self.turns),
+            "suspicion_score": self.suspicion_score,
+            "turns": self.turns,
+        }
         path = Path(f"ingress_metadata_{self.session_id[:8]}.json")
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"💾 Session saved → {path}")
         return payload
 
-
-# Active sessions: { websocket_id → SessionState }
 _sessions: dict[str, SessionState] = {}
-
-
-# ─────────────────────────── LLM CALL ─────────────────────────────────────────
-
-async def get_ollama_reply(session: SessionState, scammer_text: str) -> str:
-    """
-    Sends the FULL conversation history to Ollama (so it has context across all turns).
-    Mutates session.history in place.
-    """
-    session.history.append({"role": "user", "content": scammer_text})
-
-    try:
-        async_client = ollama.AsyncClient()
-        response = await async_client.chat(
-            model    = OLLAMA_MODEL,
-            messages = session.history,         # ← full history every call
-        )
-        reply = response["message"]["content"].strip()
-    except Exception as e:
-        reply = f"Sorry, I couldn't hear that well. {e}"
-
-    session.history.append({"role": "assistant", "content": reply})
-    return reply
-
-
-# ─────────────────────────── WEBSOCKET ENDPOINT ───────────────────────────────
 
 @app.websocket("/stream/voice-call")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
 
     session_id = str(uuid.uuid4())
-    session    = SessionState(session_id)
+    session = SessionState(session_id)
     _sessions[session_id] = session
 
-    print(f"\n📞 [{session_id[:8]}] Call connected.")
+    active_persona = get_boot_selected_persona()
+    print(f"\n📞 [{session_id[:8]}] VoIP Stream Connected. Boot Baseline Persona Armed: {active_persona}")
 
-    # Send the session ID back so the gateway can label its own logs
     await websocket.send_text(json.dumps({
-        "event"      : "call_started",
-        "session_id" : session_id,
-        "message"    : "Connected to Honeypot Ingress Gateway.",
+        "event": "call_started",
+        "session_id": session_id,
+        "message": f"Connected to Local AI4Bharat Ingress Gateway. Active Baseline: {active_persona}",
     }))
 
     try:
         while True:
-            raw  = await websocket.receive_text()
-            data = json.loads(raw)
+            raw_data = await websocket.receive_text()
+            data = json.loads(raw_data)
             event = data.get("event", "")
 
-            # ── Incoming scammer transcription ────────────────────────────
             if event == "transcription":
                 scammer_text = data.get("text", "").strip()
-                language     = data.get("language", "en").lower()
-                confidence   = float(data.get("confidence", 1.0))
+                lang_code = data.get("language", "en").lower()
+
+                src_lang_tag = LANGUAGE_TAG_MAP.get(lang_code, "eng_Latn")
+                session.target_language_tag = src_lang_tag
 
                 if not scammer_text:
                     continue
 
-                print(f"  [{session_id[:8]}] 🗣️  [{LANGUAGE_LABELS.get(language, language)}] {scammer_text}")
+                print(f"  [{session_id[:8]}] 🗣️  [Scammer Script - {src_lang_tag}]: {scammer_text}")
+                session.add_turn("scammer", scammer_text, lang_code)
 
-                # Log scammer turn
-                session.add_turn(
-                    speaker    = "scammer",
-                    text       = scammer_text,
-                    language   = language,
-                    confidence = confidence,
-                )
+                # Step 1: Normalize input script text to pure English via local model weights
+                english_scammer_payload = local_indic_to_english(scammer_text, src_lang_tag)
+                print(f"  └─ 🛡️  [AI4Bharat Normalized Inbound]: {english_scammer_payload}")
 
-                # Get LLM reply (with full history)
-                reply = await get_ollama_reply(session, scammer_text)
-                print(f"  [{session_id[:8]}] 🤖  {reply}")
+                # Step 2: Assemble internal payload dictionary packet
+                raw_telemetry_packet = {
+                    "user_id": session_id,
+                    "text": english_scammer_payload,
+                    "turns": (len(session.turns) // 2) + 1,
+                    "ml_signals": {
+                        "scam_probability": session.suspicion_score,
+                        "manipulation_strategy": "unknown"
+                    }
+                }
 
-                # Log agent turn
-                session.add_turn(
-                    speaker  = "agent",
-                    text     = reply,
-                    language = language,
-                )
+                # Step 3: Call Layer 3 Router to evaluate parameters and cascade into Layer 4
+                english_agent_reply = await evaluate_layer3_rules(raw_telemetry_packet)
 
-                # Send response to gateway (gateway handles TTS on its end,
-                # or passes it to live_voice_test.py's TTS pipeline)
+                # Step 4: Convert verified character text reply back into regional script form
+                localized_reply = local_english_to_indic(english_agent_reply, session.target_language_tag)
+                print(f"  [{session_id[:8]}] 🤖  [Outbound Response Localized]: {localized_reply}")
+
+                session.add_turn("agent", localized_reply, lang_code)
+
                 await websocket.send_text(json.dumps({
-                    "event"       : "response",
-                    "session_id"  : session_id,
-                    "turn_index"  : len(session.turns) - 1,
-                    "text"        : reply,
-                    "language"    : language,
+                    "event": "response",
+                    "session_id": session_id,
+                    "turn_index": len(session.turns) - 1,
+                    "text": localized_reply,
+                    "language": lang_code,
                 }))
 
-            # ── Suspicion score update from Signal Engine ─────────────────
             elif event == "suspicion_update":
                 session.suspicion_score = float(data.get("score", 0.0))
-                print(f"  [{session_id[:8]}] 🚨 Suspicion → {session.suspicion_score:.2f}")
+                print(f"  [{session_id[:8]}] 🚨 Suspicion Synchronized → {session.suspicion_score:.2f}")
 
-            # ── End call ──────────────────────────────────────────────────
             elif event == "end_call":
                 payload = session.save()
-                await websocket.send_text(json.dumps({
-                    "event"    : "call_ended",
-                    "metadata" : payload,
-                }))
+                await websocket.send_text(json.dumps({"event": "call_ended", "metadata": payload}))
                 break
 
     except WebSocketDisconnect:
-        print(f"  [{session_id[:8]}] 📴 Disconnected.")
+        print(f"  [{session_id[:8]}] 📴 Stream connection dropped by host.")
         session.save()
     finally:
         _sessions.pop(session_id, None)
 
-
-# ─────────────────────────── HEALTH / DEBUG ROUTES ────────────────────────────
-
-@app.get("/sessions")
-async def list_sessions():
-    """Returns all active sessions and their current turn counts."""
-    return {
-        sid[:8]: {
-            "turns"           : len(s.turns),
-            "suspicion_score" : s.suspicion_score,
-            "start_time"      : s.start_time,
-        }
-        for sid, s in _sessions.items()
-    }
-
-
-@app.get("/sessions/{session_id}")
-async def get_session(session_id: str):
-    """Returns full metadata for an active session."""
-    session = next((s for sid, s in _sessions.items() if sid.startswith(session_id)), None)
-    if not session:
-        return {"error": "Session not found"}
-    return session.to_dict()
-
-
-@app.get("/health")
-async def health():
-    return {"status": "ok", "active_sessions": len(_sessions)}
-
-
-# ─────────────────────────── RUN ──────────────────────────────────────────────
-
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
+    uvicorn.run(app, host="0.0.0.0", port=8000)

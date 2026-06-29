@@ -283,6 +283,41 @@ PERSONAS = {
     }
 }
 
+ACTIVE_LAUNCH_PERSONA = "Margaret"
+_SELECTION_EXECUTED_FLAG = False
+def prompt_terminal_persona_selection():
+    """Intercepts initialization to require a target choice exactly once at boot time."""
+    global ACTIVE_LAUNCH_PERSONA, _SELECTION_EXECUTED_FLAG
+    if _SELECTION_EXECUTED_FLAG:
+        return
+        
+    print("\n" + "═"*60)
+    print(" 🕵️‍♂️  AGENTIC PLATFORM CONFIGURATION INITIALIZER")
+    print("═"*60)
+    print(" Select the baseline honeypot target persona to arm:")
+    
+    available_keys = list(PERSONAS.keys())
+    for idx, key in enumerate(available_keys, 1):
+        print(f"  [{idx}] {key:<10} - {PERSONAS[key]['occupation']} (Age {PERSONAS[key]['age']})")
+    print("═"*60)
+    
+    try:
+        user_choice = input("Select Target Index Number [Default 1 - Margaret]: ").strip()
+        if user_choice:
+            if user_choice in PERSONAS:
+                ACTIVE_LAUNCH_PERSONA = user_choice
+            else:
+                parsed_idx = int(user_choice)
+                if 1 <= parsed_idx <= len(available_keys):
+                    ACTIVE_LAUNCH_PERSONA = available_keys[parsed_idx - 1]
+                else:
+                    print("⚠️  Selection out of index boundary. Falling back to Margaret.")
+    except Exception:
+        print("⚠️  Invalid entry context. Defaulting to Margaret.")
+        
+    _SELECTION_EXECUTED_FLAG = True 
+    print(f"🔒 [PERSONA ARMED]: Platform context locked on baseline -> '{ACTIVE_LAUNCH_PERSONA}'\n")
+
 def get_persona(name: str = "Margaret") -> dict:
     """Returns the full persona profile by name."""
     persona = PERSONAS.get(name)
@@ -310,3 +345,11 @@ def is_agent_message(sender: str) -> bool:
     """Check if a conversation turn was sent by the honeypot agent."""
     agent_names = [k.lower() for k in PERSONAS.keys()] + ["agent", "honeypot"]
     return sender.lower() in agent_names
+
+def get_boot_selected_persona() -> str:
+    """Returns the globally chosen persona at startup."""
+    global ACTIVE_LAUNCH_PERSONA
+    return ACTIVE_LAUNCH_PERSONA
+
+if __name__ == "__main__":
+    prompt_terminal_persona_selection()

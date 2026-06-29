@@ -1,18 +1,24 @@
 """
 ingress_layer/app.py
 --------------------
-Layer 1: Telegram Ingress Layer (Async Loop Handler)
-Hardened with an explicit Typing Heartbeat loop to survive heavy local LLM processing delays.
+Layer 1: Hardened Telegram Ingress Layer
+Handles script-agnostic normalization (Banglish/Hinglish -> English) 
+and localized outbound re-translation for persona authenticity.
 """
 import os
 import sys
 import time
 import logging
-import json
-import asyncio 
+import asyncio
+import torch
 from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
-from telegram.constants import ChatAction   
+from telegram.constants import ChatAction
+from dotenv import load_dotenv
+
+# Import your new translation utility
+from ingress_layer.utils.translator import translate_to_english, local_english_to_indic
+from ingress_layer.utils.language_detector import detect_language
 
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 
@@ -28,7 +34,11 @@ SESSION_TELEMETRY = {}
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.message.from_user.id
-    SESSION_TELEMETRY[user_id] = {"turns": 0, "time_gaps": [], "last_message_time": time.time()}
+    SESSION_TELEMETRY[user_id] = {
+        "turns": 0, "time_gaps": [], 
+        "last_message_time": time.time(), 
+        "detected_script": "eng_Latn"
+    }
     await update.message.reply_text("Hello? Who is this?")
 
 async def send_typing_heartbeat(bot, chat_id, stop_event):
@@ -37,59 +47,63 @@ async def send_typing_heartbeat(bot, chat_id, stop_event):
         while not stop_event.is_set():
             await bot.send_chat_action(chat_id=chat_id, action=ChatAction.TYPING)
             await asyncio.sleep(4)
-    except Exception as e:
-        print(f"⚠️ [HEARTBEAT WARNING]: Typing indicator exception caught -> {e}")
+    except Exception: pass
 
 async def handle_incoming_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global _LAYER3_CALLBACK_ROUTER
     message = update.message
-    if not message or not message.text:
-        print("📥 [LAYER 1] Ignoring non-text event (sticker/photo/etc)...")
-        return
+    if not message or not message.text: return
+    
     user_id = message.from_user.id
-    text = message.text
+    raw_text = message.text
     provided_time = time.time()
 
     if user_id not in SESSION_TELEMETRY:
-        SESSION_TELEMETRY[user_id] = {"turns": 0, "time_gaps": [], "last_message_time": provided_time}
+        SESSION_TELEMETRY[user_id] = {"turns": 0, "time_gaps": [], "last_message_time": provided_time, "detected_script": "eng_Latn"}
 
     session = SESSION_TELEMETRY[user_id]
     session["turns"] += 1
+    
+    # 1. PERIMETER TRANSLATION: Detect and Normalize to English
+    target_script_tag = detect_language(raw_text)
+    session["detected_script"] = target_script_tag
+    normalized_english_text = translate_to_english(
+       raw_text,
+       src_lang=target_script_tag
+    )
+    
+    print(f"\n📥 [L1 FIREWALL] Raw: '{raw_text}' -> Normalized: '{normalized_english_text}'")
 
+    # 2. ANALYSIS
+    ml_signals = run_layer2_engine(normalized_english_text)
     time_gap = provided_time - session["last_message_time"]
-    if session["turns"] > 1:
-        session["time_gaps"].append(round(time_gap, 2))
     session["last_message_time"] = provided_time
-
-    print(f"\n📥 [LAYER 1] Live Telegram Event from {user_id}. Running Layer 2 ML Model...")
-    ml_signals = run_layer2_engine(text)
 
     raw_telemetry_packet = {
         "user_id": str(user_id),
-        "text": text,
+        "text": normalized_english_text,
         "turns": session["turns"],
         "time_gaps": session["time_gaps"],
         "last_delta_t": round(time_gap, 2),
         "ml_signals": ml_signals
     }
-    print(f"DEBUG [LAYER 1]: Built packet keys: {list(raw_telemetry_packet.keys())}")
-    
+
     if _LAYER3_CALLBACK_ROUTER:
-        print(f"🔄 [LAYER 1] Data packaged. Handing off to Layer 3 router...")
-        
         stop_heartbeat = asyncio.Event()
-        heartbeat_task = asyncio.create_task(
-            send_typing_heartbeat(context.bot, message.chat_id, stop_heartbeat)
-        )
+        heartbeat_task = asyncio.create_task(send_typing_heartbeat(context.bot, message.chat_id, stop_heartbeat))
         
         try:
-            fresh_agent_response = await _LAYER3_CALLBACK_ROUTER(raw_telemetry_packet)
+            # 3. ORCHESTRATION & RE-LOCALIZATION
+            english_reply = await _LAYER3_CALLBACK_ROUTER(raw_telemetry_packet)
+            print(f"DEBUG: Detected script tag: {session['detected_script']}")
+            # Translate back to the user's original script
+            final_reply = local_english_to_indic(str(english_reply), session["detected_script"])
         finally:
             stop_heartbeat.set()
             await heartbeat_task
 
-        print(f"👑 [LAYER 3 COMPLETED] Reply generated.")
-        await message.reply_text(str(fresh_agent_response), parse_mode=None)
+        print(f"👑 [L1 FIREWALL] Outbound: {final_reply}")
+        await message.reply_text(final_reply, parse_mode=None)
     else:
         await message.reply_text("Understood.")
 
@@ -100,4 +114,6 @@ def start_telegram_ingress_node(token: str, layer3_router_func):
     application = Application.builder().token(token).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_incoming_message))
+    
+    print("🚀 [POLLING MODE] Outbound long-polling connection loop started...")
     application.run_polling()

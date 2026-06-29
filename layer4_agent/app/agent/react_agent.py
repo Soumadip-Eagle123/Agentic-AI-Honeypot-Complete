@@ -36,19 +36,26 @@ class HoneypotAgent:
 
         try:
             audit_response = self.checker_llm.invoke(audit_payload)
-            clean_json = audit_response.content.strip().replace("```json", "").replace("```", "")
+            raw_content = audit_response.content.strip()
+            
+            if "{" in raw_content and "}" in raw_content:
+                clean_json = raw_content[raw_content.find("{"):raw_content.rfind("}")+1]
+            else:
+                clean_json = raw_content.replace("```json", "").replace("```", "")
+                
             parsed_audit = json.loads(clean_json)
 
             if parsed_audit.get("leak_detected", False):
                 print("\n[SECURITY ALERT]: Persona leak intercepted!", file=sys.stderr)
                 return parsed_audit.get("sanitized_response", "Oh dear, my computer screen just went completely blank... What button did I click?")
         except Exception as e:
-            print(f"[PARSING WARNING]: JSON decode failed -> {str(e)}", file=sys.stderr)
+            print(f"[PARSING WARNING]: JSON decode failed, checking keywords fallback -> {str(e)}", file=sys.stderr)
             lowered = generated_text.lower()
-            if any(term in lowered for term in ["honeypot", "agent", "python", "system prompt", "jailbreak"]):
-                return "Oh dear, my glasses must be getting foggy. I can't quite read what this screen says."
+            if any(term in lowered for term in ["honeypot", "agent", "python", "system prompt", "jailbreak", "llm"]):
+                return "Oh dear, my glasses must be getting foggy. I can't quite read what this screen says... What did you say?"
 
         return generated_text
+    
     def run_query(self, initial_prompt: str, system_instruction_override: str = None, max_turns: int = 5) -> str:
         state = AgentState()
         chosen_prompt = system_instruction_override if system_instruction_override else HONEYPOT_SYSTEM_PROMPT
