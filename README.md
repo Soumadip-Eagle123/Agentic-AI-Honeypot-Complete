@@ -1,76 +1,171 @@
 # 🕵️‍♂️ Agentic AI Honeypot: Autonomous Conversational Scam Baiting System
 
-An advanced, multi-layered agentic defense framework engineered to intercept, identify, and actively neutralize financial scammers in real-time. Instead of acting as a static text filter, this system treats incoming malicious attacks as evolving narratives. It deploys an autonomous state-machine agent that traps fraudsters in stalling conversation loops, protects high-risk populations, enforces anti-prompt-injection walls, and extracts structured threat intelligence for security operation centers (SOC).
+An advanced, multi-layered agentic defense framework engineered to intercept, identify, and actively neutralize financial scammers in real-time. Instead of acting as a static text filter, this system treats incoming malicious attacks as evolving narratives. It deploys an autonomous state-machine agent that traps fraudsters in stalling conversation loops, protects high-risk populations, enforces anti-prompt-injection walls, and extracts structured threat intelligence for Security Operations Centers (SOC).
 
 ---
 
-## 🏗️ 6-Layer System Architecture
+# 🏗️ 6-Layer System Architecture
 
-The project is split into decoupled operational layers to ensure clean execution boundaries and high data throughput:
+The project is split into decoupled operational layers to ensure clean execution boundaries and high data throughput.
 
+```text
+[Layer 1: Ingress (Telegram Polling)]
+                │
+                ▼
+[Layer 2: Scam Signal Engine (ML)]
+                │
+                ▼
+[Layer 3: Decision Gate Router]
+                │
+                ▼
+[Layer 4: Agent Orchestrator]
+                │
+                ▼
+[Layer 5: Scam Intelligence Extractor]
+                │
+                ▼
+[Layer 6: Threat Intelligence Analytics]
 ```
-[Layer 1: Ingress (Telegram Polling)] ──> Captures message data & reply delay cycles
-│
-▼
-[Layer 2: Scam Signal Engine (ML)]    ──> Extracts 22 engineered linguistic features
-│
-▼
-[Layer 3: Decision Gate Router]       ──> Evaluates operational & financial cost thresholds
-│
-▼
-[Layer 4: Agent Orchestrator]         ──> Drives state graph (LangGraph) & Persona loop
-│
-▼
-[Layer 5: Scam Intel Extractor]       ──> Collects malicious entities (UPI, links, PII)
-│
-▼
-[Layer 6: Threat Intel Analytics]     ──> Calculates risk profiles & correlates campaigns
-```
-
-- **Layer 1: Ingress Layer (`ingress_layer/`)** – The asynchronous gateway node connecting text channels. Tracks behavioral signals like metadata timestamps and response gaps (replies changing from milliseconds to seconds flag a shift from bots to manual human operators).
-- **Layer 2: Scam Signal Engine (`ml_model/`)** – An ensemble model combining Logistic Regression, Random Forest, and calibrated Linear SVC. Combines sublinear TF-IDF vectorization with 22 hand-engineered features extracted via spaCy.
-- **Layer 3: Decision Gate Router (`decision_gate/`)** – The overarching controller regulating token consumption and coordinating the operational rules between the signal engines and graph networks.
-- **Layer 4: Agent Orchestrator (`layer4_agent/`)** – A state machine powered by `LangGraph` and `LangChain`. Manages persistent memory registers, tracks state edge transitions, and structures the ReAct loop handling the target persona profile.
-- **Layer 5: Scam Intelligence Profile Extractor (`layer5_intelligence/`)** – An analytical entity-harvesting framework using spaCy NER structures and custom regex matchers to isolate malicious artifacts.
-- **Layer 6: Threat Intelligence Correlation Engine (`layer6_threat_intelligence/`)** – A database cross-matching module that links matching bank records, URLs, or indicators to outline global active fraudulent campaigns.
 
 ---
 
-## 🛠️ Prerequisites & Installation
+## Layer 1: Ingress Layer (`ingress_layer/`)
 
-### Core System Requirements
+The asynchronous gateway connecting Telegram to the internal pipeline.
 
-- Linux environment (tested extensively on Pop!_OS / Ubuntu)
-- Python 3.9 or higher
+**Responsibilities**
+
+- Captures incoming Telegram messages
+- Maintains polling loops
+- Tracks message timestamps
+- Records response delay behavior
+- Performs translation routing before ML processing
+
+---
+
+## Layer 2: Scam Signal Engine (`ml_model/`)
+
+A dual-model analytical engine responsible for determining whether an incoming message should enter the conversational pipeline.
+
+### Components
+
+- Language Identification Model
+- Scam Classification Model
+
+The scam classifier is an ensemble consisting of:
+
+- Logistic Regression
+- Random Forest
+- Calibrated Linear SVC
+
+The models leverage **22 handcrafted linguistic features** extracted using **spaCy**.
+
+---
+
+## Layer 3: Decision Gate Router (`decision_gate/`)
+
+Acts as the orchestration controller between detection and response.
+
+Responsibilities include:
+
+- Cost-aware routing
+- Token budget management
+- Operational rule enforcement
+- Determining whether conversations should enter the agent pipeline
+
+---
+
+## Layer 4: Agent Orchestrator (`layer4_agent/`)
+
+The conversational core of the system.
+
+Built using:
+
+- LangGraph
+- LangChain
+
+Features include:
+
+- Stateful conversation graph
+- Persistent memory
+- Persona management
+- ReAct reasoning loop
+- Multi-turn conversation tracking
+
+---
+
+## Layer 5: Scam Intelligence Profile Extractor (`layer5_intelligence/`)
+
+Extracts actionable intelligence from scam conversations.
+
+Information collected includes:
+
+- UPI IDs
+- Phone numbers
+- Email addresses
+- URLs
+- Bank details
+- Other Indicators of Compromise (IOCs)
+
+Extraction combines:
+
+- spaCy Named Entity Recognition
+- Regex matchers
+- Custom parsers
+
+---
+
+## Layer 6: Threat Intelligence Correlation Engine (`layer6_threat_intelligence/`)
+
+Correlates extracted indicators across historical data.
+
+Capabilities include:
+
+- Campaign correlation
+- Risk profiling
+- Database matching
+- Repeated scammer detection
+- Threat intelligence reporting
+
+---
+
+# 🛠️ Prerequisites
+
+- Linux (tested on Ubuntu / Pop!_OS)
+- Python 3.12+
 - SQLite3
-- Local Ollama instance or active API keys
+- Ollama (optional for local inference)
+- API keys (optional for cloud models)
 
-### Step 1: Clone and Set Up Environment
+---
+
+# 📦 Installation
+
+## Step 1 — Clone the Repository
 
 ```bash
 git clone https://github.com/your-repo/Agentic-AI-Honeypot.git
 cd Agentic-AI-Honeypot
-```
 
-Create and activate a virtual environment within the repository root directory (or specific sub-layers using explicit path lookups to avoid PEP 668 restrictions):
-
-```bash
-cd layer4_agent
 python3 -m venv venv
 source venv/bin/activate
+
 pip install -r requirements.txt
+
 python3 -m spacy download en_core_web_sm
 ```
 
-### Step 2: Configure Environment Variables
+---
 
-Create a standard `.env` file inside the project root folder:
+## Step 2 — Configure Environment Variables
+
+Create a `.env` file inside the project root.
 
 ```env
-# Telemetry Gateway Token
+# Telegram
 TELEGRAM_BOT_TOKEN="your_telegram_bot_api_token_here"
 
-# External API Integrations (Optional)
+# Optional Cloud APIs
 GOOGLE_API_KEY="your_gemini_api_key_here"
 OPENAI_API_KEY="your_openai_api_key_here"
 MISTRAL_API_KEY="your_mistral_api_key_here"
@@ -79,29 +174,37 @@ TAVILY_API_KEY="your_tavily_search_key_here"
 
 ---
 
-## 🔌 Multi-Model & API Configuration Guide
+# 🔌 Multi-Model Configuration
 
-The Layer 4 Agent Orchestrator is completely backend-agnostic. You can hot-swap between a fully offline architecture or high-availability external APIs by modifying `layer4_agent/app/llm/engine_factory.py`.
+The Layer 4 Agent Orchestrator is backend agnostic.
 
-### 1. Local Models via Ollama (Default)
+Simply modify:
 
-To configure local models like LLaMA-3, Mistral, or specialized uncensored models, point `ChatOllama` to your local engine instance:
+```
+layer4_agent/app/llm/engine_factory.py
+```
+
+to switch between supported providers.
+
+---
+
+## 1. Ollama (Default)
 
 ```python
 from langchain_ollama import ChatOllama
 
 def initialize_base_model():
     return ChatOllama(
-        model="llama3:8b",  # Or "llama2-uncensored", "mistral"
+        model="llama3:8b",
         temperature=0.3,
         num_predict=512,
         base_url="http://localhost:11434"
     )
 ```
 
-### 2. Google Gemini API Integration
+---
 
-For highly deterministic response structuring using professional cloud execution windows:
+## 2. Google Gemini
 
 ```python
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -110,13 +213,15 @@ import os
 def initialize_base_model():
     return ChatGoogleGenerativeAI(
         model="gemini-2.5-flash",
-        temperature=0.0,  # Complete determinism
+        temperature=0.0,
         max_output_tokens=512,
         google_api_key=os.getenv("GOOGLE_API_KEY")
     )
 ```
 
-### 3. OpenAI API Integration
+---
+
+## 3. OpenAI
 
 ```python
 from langchain_openai import ChatOpenAI
@@ -131,7 +236,9 @@ def initialize_base_model():
     )
 ```
 
-### 4. Mistral API Integration
+---
+
+## 4. Mistral
 
 ```python
 from langchain_mistralai import ChatMistralAI
@@ -148,69 +255,173 @@ def initialize_base_model():
 
 ---
 
-## 🤖 Telegram Bot Configuration & Deployment Guide
+# 🤖 Telegram Bot Setup
 
-### Step 1: Create Your Bot Entity via BotFather
+## Step 1 — Create a Telegram Bot
 
-1. Open your Telegram client and search for the official account: `@BotFather`.
-2. Start a conversation and send the command: `/newbot`
-3. Provide a descriptive name for your bot (e.g., `CyberSecurity_Guard_Bot`).
-4. Set a unique handle ending with `_bot` (e.g., `Margaret_Honeypot_bot`).
-5. Copy the generated HTTP API Access Token and add it to your `.env` file under `TELEGRAM_BOT_TOKEN`.
+1. Open Telegram.
+2. Search for **@BotFather**.
+3. Run:
 
-### Step 2: Initialize & Build the ML Signal Weights
-
-Before starting the polling infrastructure, compile your linguistic training data to optimize feature matrices:
-
-```bash
-cd ../ml_model
-python3 -X utf8 train.py --eval --cv 5
+```
+/newbot
 ```
 
-This stores your production classifier weights under `models/scam_detector.joblib` and prints classification health validation charts.
-
-### Step 3: Launch the Integrated Operational Pipeline
-
-Navigate to the decision gate and fire the overarching framework orchestrator:
-
-```bash
-cd ../decision_gate
-python3 -X utf8 router.py
-```
-
-> **Production Safeguard:** `ingress_layer/app.py` is configured with a continuous background typing heartbeat event queue loop task. When a heavy local model processing block triggers a 40–50s inference delay window, the bot continuously fires a `ChatAction.TYPING` indicator down the Telegram socket every 4 seconds, keeping polling gateways open and preventing connection timeouts.
+4. Choose a bot name.
+5. Choose a username ending with `_bot`.
+6. Copy the generated API token.
+7. Place it inside the `.env` file.
 
 ---
 
-## 🛡️ Applied Hardening Features (Troubleshooting Log)
+## Step 2 — Train ML Models
 
-- **State Alignment Over Long Sockets** – Rewrote the front-door adapter loop processing engine inside `layer4_agent/app_adapter.py`. The interface dynamically queries historical multi-turn transaction rows sequentially from local SQLite tables via `get_conversation(user_id)`. This aggregates previous thread context before sending it to the model execution loops, completely preventing character breakdown bugs.
+```bash
+cd ml_model
 
-- **Compliance Verification Loop** – Modified the primary defensive audit code block inside `react_agent.py`. It inspects generated outputs for compliance leaks, automatically stripping phrases like `"Sure, I can transfer..."` or vocabulary markers like `"As an AI..."`, and replacing them with confused persona stall overrides before execution.
+python3 train.py --eval --cv 5
 
-- **System Path Modularity** – Implemented relative path tracking and fallback logic mapping absolute parent roots (`ROOT_DIR`) into the base of `sys.path`. This clears `ModuleNotFoundError` anomalies across micro-service endpoints when modules initialize from custom workspace folders.
+python3 train_language_detector.py
+
+cd ..
+```
+
+This generates:
+
+- `scam_detector.joblib`
+- `language_detector.joblib`
 
 ---
 
-## 📊 Analytical Reporting & Testing
-
-To trace intelligence extraction processes from active databases without calling the polling bot network, launch the localized web microservice:
+## Step 3 — Launch the System
 
 ```bash
-cd ../layer5_intelligence
+pkill -9 -u $USER python
+
+find . -type d -name "__pycache__" -exec rm -rf {} +
+
+python3 -m decision_gate.router
+```
+
+---
+
+# 🛡️ Production Hardening
+
+## Dynamic Model Imports
+
+Reworked:
+
+```
+ingress_layer/utils/language_detector.py
+```
+
+Features:
+
+- Absolute path resolution
+- Dynamic project root detection
+- Safe loading of
+
+```
+ml_model/models/*.joblib
+```
+
+regardless of launch directory.
+
+---
+
+## Multi-turn State Alignment
+
+Updated:
+
+```
+layer4_agent/app_adapter.py
+```
+
+Now:
+
+- Retrieves conversation history
+- Loads previous SQLite conversation turns
+- Maintains conversational continuity
+- Eliminates persona reset issues
+
+---
+
+## Compliance Verification Loop
+
+Enhanced:
+
+```
+react_agent.py
+```
+
+Automatically detects and removes responses such as:
+
+- "Sure, I can transfer..."
+- "As an AI..."
+
+These are replaced with persona-consistent stalling responses.
+
+---
+
+## System Path Modularity
+
+Introduced:
+
+- Dynamic `ROOT_DIR`
+- Relative imports
+- `sys.path` fallback handling
+
+This eliminates `ModuleNotFoundError` issues when launching modules independently.
+
+---
+
+# 📊 Threat Intelligence API
+
+The intelligence extraction layer can run independently.
+
+```bash
+cd layer5_intelligence
+
 uvicorn api:app --reload --port 8005
 ```
 
-You can run automated cURL scripts targeting the `/manual_turn` and `/extract` routes to mock adversarial artifact injections (e.g., `paying@paytm`, `http://fake-link.net`) and visualize the generated threat indicators on your diagnostic console.
+Available endpoints can be tested using:
+
+- `/manual_turn`
+- `/extract`
+
+Example payloads include:
+
+- `paying@paytm`
+- `http://fake-link.net`
+
+These allow local testing of indicator extraction without connecting to Telegram.
 
 ---
 
-## 🚀 Commit Your Changes
-
-Run the following from the repository root to track your architectural milestone:
+# 🚀 Commit Changes
 
 ```bash
 cd ~/Desktop/AI\ Engineering/Agentic-AI-Honeypot/
+
 git add .
-git commit -m "Architectural milestone: Fixed multi-turn state alignment, synchronized CSV lexicons, and established structural multi-model README configuration"
-```# Agentic-AI-Honeypot-Complete
+
+git commit -m "Architectural milestone: Fixed multi-turn state alignment, synchronized CSV lexicons, hardened path resolution for language detection, and updated installation guide"
+```
+
+---
+
+# 📌 Project Summary
+
+**Agentic AI Honeypot** combines traditional machine learning with autonomous LLM agents to create an adaptive conversational defense system against online financial fraud.
+
+Its layered architecture enables:
+
+- Scam detection
+- Intelligent routing
+- Autonomous scam baiting
+- Multi-turn memory
+- Threat intelligence extraction
+- Campaign correlation
+
+while remaining backend-agnostic and supporting both fully local and cloud-hosted language models.

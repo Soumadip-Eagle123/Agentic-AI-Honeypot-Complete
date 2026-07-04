@@ -346,6 +346,20 @@ def is_agent_message(sender: str) -> bool:
     agent_names = [k.lower() for k in PERSONAS.keys()] + ["agent", "honeypot"]
     return sender.lower() in agent_names
 
+def set_boot_persona(name: str) -> str:
+    """
+    Programmatic persona arming — used by the API boot path instead of the
+    blocking terminal prompt. Frontend calls this indirectly via
+    decision_gate.router.start_engine(persona=...).
+    """
+    global ACTIVE_LAUNCH_PERSONA, _SELECTION_EXECUTED_FLAG
+    if name not in PERSONAS:
+        raise ValueError(f"[PersonaManager]: Unknown persona '{name}'. Valid: {list(PERSONAS.keys())}")
+    ACTIVE_LAUNCH_PERSONA = name
+    _SELECTION_EXECUTED_FLAG = True
+    print(f"🔒 [PERSONA ARMED via API]: Baseline locked -> '{ACTIVE_LAUNCH_PERSONA}'\n")
+    return ACTIVE_LAUNCH_PERSONA
+
 def get_boot_selected_persona() -> str:
     """Returns the globally chosen persona at startup."""
     global ACTIVE_LAUNCH_PERSONA

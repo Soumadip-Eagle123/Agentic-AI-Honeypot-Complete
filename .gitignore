@@ -15,6 +15,17 @@ build/
 env/
 venv/
 
+# ── Persistent Storage / SQLite Databases ─────────────────────
+# 🟢 UPDATED: Prevents local honeypot transaction logs from bloating the repo
+*.db
+*.db-journal
+*.db-wal
+
+# ── MTProto Nodes / Telethon Sessions ─────────────────────────
+# 🟢 UPDATED: Hardens credentials; never commit live account login tokens
+*.session
+*.session-journal
+
 # ── Trained model artefact (large binary — regenerate with train.py) ─
 ml_model/models/*.joblib
 ml_model/models/*.pkl

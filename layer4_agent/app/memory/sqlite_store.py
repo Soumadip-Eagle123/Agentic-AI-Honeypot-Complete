@@ -15,6 +15,27 @@ def initialize_db():
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
+    CREATE TABLE IF NOT EXISTS web_users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'user',
+        created_at TEXT NOT NULL
+    )
+""")
+
+    cursor.execute("""
+      CREATE TABLE IF NOT EXISTS user_telegram_configs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        api_id INTEGER NOT NULL,
+        api_hash TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        is_active INTEGER DEFAULT 0,
+        FOREIGN KEY(user_id) REFERENCES web_users(id)
+      )
+    """)
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS conversation_turns (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             session_id TEXT NOT NULL,

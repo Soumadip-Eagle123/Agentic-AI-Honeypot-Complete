@@ -1,6 +1,6 @@
 # layer4_agent/app/memory/short_term.py
 from datetime import datetime
-from layer4_agent.app.memory.sqlite_store import save_turn
+from layer4_agent.app.memory.sqlite_store import save_turn, get_conversation
 
 class ShortTermMemory:
     def __init__(self, session_id: str, channel: str = "telegram"):
@@ -8,6 +8,8 @@ class ShortTermMemory:
         self.channel = channel
         self.turns = []
         self.turn_counter = 0
+        existing = get_conversation(session_id)
+        self.turn_counter = max((t["turn_number"] for t in existing), default=0)
 
     def add_turn(self, sender: str, message: str, p_scam: float = 0.0):
         self.turn_counter += 1
