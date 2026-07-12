@@ -8,6 +8,7 @@ import Header from "./components/Header.jsx";
 import SessionTerminatedModal from "./components/SessionTerminatedModal.jsx";
 import MatrixRain from "./components/MatrixRain.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
+import PersonaGallery from "./components/PersonaGallery";
 
 function RequireAuth({ children, role }) {
   const { user } = useAuth();
@@ -53,7 +54,7 @@ export default function App() {
             </RequireAuth>
           }
         />
-
+        <Route path="/gallery" element={<RequireAuth><AppShell><PersonaGallery /></AppShell></RequireAuth>} />
         <Route
           path="/playground"
           element={
