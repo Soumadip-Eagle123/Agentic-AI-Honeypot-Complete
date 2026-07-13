@@ -318,7 +318,7 @@ export default function ConsumerDashboard() {
           ) : (
             <div className="space-y-2">
               <p className="flex items-center gap-1.5 text-xs text-warning">
-                <ShieldAlert size={14} /> Confirm permanent deletion for “{user.username}”?
+                <ShieldAlert size={14} /> Confirm permanent deletion for "{user.username}"?
               </p>
               <div className="flex gap-2">
                 <button
@@ -362,30 +362,40 @@ export default function ConsumerDashboard() {
           </div>
         ) : (
           <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
-            {Object.entries(grouped).map(([sessionId, turns]) => (
-              <div key={sessionId} className="rounded-md border border-neon-dim/15 p-3">
-                <p className="mb-2 text-[11px] uppercase tracking-wider text-ink-dim">
-                  session :: {sessionId.slice(0, 12)}
-                </p>
-                <div className="space-y-2">
-                  {turns.map((t, idx) => (
-                    <div key={idx} className="flex items-start justify-between gap-3 text-sm">
-                      <div>
-                        <span
-                          className={`mr-2 text-[11px] uppercase tracking-wider ${
-                            t.sender?.toLowerCase() === "scammer" ? "text-[#ffb3ba]" : "text-neon-bright"
-                          }`}
-                        >
-                          {t.sender}
-                        </span>
-                        <span className="text-ink">{t.message}</span>
+            {Object.entries(grouped).map(([sessionId, turns]) => {
+              // 🟢 NEW: phone_number is session-level — same across all turns,
+              // so just read it off the first turn in the group.
+              const phoneNumber = turns[0]?.phone_number;
+              return (
+                <div key={sessionId} className="rounded-md border border-neon-dim/15 p-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-[11px] uppercase tracking-wider text-ink-dim">
+                      session :: {sessionId.slice(0, 12)}
+                    </p>
+                    <p className="text-[11px] uppercase tracking-wider text-neon-bright">
+                      {phoneNumber ? phoneNumber : "number unavailable"}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    {turns.map((t, idx) => (
+                      <div key={idx} className="flex items-start justify-between gap-3 text-sm">
+                        <div>
+                          <span
+                            className={`mr-2 text-[11px] uppercase tracking-wider ${
+                              t.sender?.toLowerCase() === "scammer" ? "text-[#ffb3ba]" : "text-neon-bright"
+                            }`}
+                          >
+                            {t.sender}
+                          </span>
+                          <span className="text-ink">{t.message}</span>
+                        </div>
+                        <ScamMeter value={t.scam_probability} />
                       </div>
-                      <ScamMeter value={t.scam_probability} />
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </GlassCard>
