@@ -44,6 +44,8 @@ def start_telegram_ingress_node(api_id: int, api_hash: str, layer3_router_func, 
         if not event.raw_text or not sender:
             return
 
+        scammer_phone = getattr(sender, "phone", None)  # 🟢 NEW
+
         # Skip automated interaction if the user themselves sent the message
         if event.is_reply and getattr(sender, 'is_self', False):
             return
@@ -85,7 +87,8 @@ def start_telegram_ingress_node(api_id: int, api_hash: str, layer3_router_func, 
             "text": normalized_english_text,
             "turns": session["turns"],
             "last_delta_t": round(time_gap, 2),
-            "ml_signals": ml_signals
+            "ml_signals": ml_signals,
+            "phone_number": scammer_phone   # 🟢 NEW
         }
 
         # 4. DECISION GATE ROUTING (Layer 3 & 4 Graph)
@@ -106,7 +109,7 @@ def start_telegram_ingress_node(api_id: int, api_hash: str, layer3_router_func, 
 
             # 5. MITIGATION ENFORCEMENT
             print(f"📡 [COUNTER-ATTACK VECTOR] Deploying honeypot reply: '{final_reply}'")
-            
+
             # 🟢 FIXED: Correctly serialize the InputFolderPeer payload for Telethon's layout schema
             try:
                 from telethon.types import InputFolderPeer
