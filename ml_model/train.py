@@ -44,7 +44,6 @@ import seaborn as sns
 from sklearn.model_selection import train_test_split
 
 # ── Path setup so imports work from any cwd ───────────────────────────────────
-sys.path.insert(0, os.path.dirname(__file__))
 
 from data.sample_dataset import build_dataset
 from models.scam_detector import ScamDetector

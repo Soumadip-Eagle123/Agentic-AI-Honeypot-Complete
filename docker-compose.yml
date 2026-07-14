@@ -28,16 +28,6 @@ services:
     command: ["ollama pull qwen3:8b || true"]
     restart: "no"
 
-  init-models:
-    build:
-      context: .
-      dockerfile: docker/layer7-api/Dockerfile
-    container_name: honeypot-init-models
-    volumes:
-      - ml-models:/app/ml_model/models
-    entrypoint: ["/bin/bash", "/app/docker/init-models.sh"]
-    restart: "no"
-
   layer7-api:
     build:
       context: .
@@ -59,16 +49,8 @@ services:
     depends_on:
       ollama:
         condition: service_healthy
-      init-models:
-        condition: service_completed_successfully
     networks:
       - honeypot-net
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/personas')"]
-      interval: 15s
-      timeout: 10s
-      retries: 10
-      start_period: 60s
 
   layer5-api:
     build:
@@ -89,8 +71,6 @@ services:
     depends_on:
       ollama:
         condition: service_healthy
-      init-models:
-        condition: service_completed_successfully
     networks:
       - honeypot-net
 
@@ -113,8 +93,6 @@ services:
     depends_on:
       ollama:
         condition: service_healthy
-      init-models:
-        condition: service_completed_successfully
     networks:
       - honeypot-net
 
@@ -127,8 +105,7 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      layer7-api:
-        condition: service_healthy
+      - layer7-api
     networks:
       - honeypot-net
 
@@ -150,7 +127,7 @@ services:
       ollama:
         condition: service_healthy
       layer7-api:
-        condition: service_healthy
+        condition: service_started
     networks:
       - honeypot-net
     # For GPU acceleration, uncomment and adjust for your host:

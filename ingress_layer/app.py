@@ -14,9 +14,6 @@ from telethon import TelegramClient, events, functions, types
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
-
 # Framework Engine Imports
 from ml_model.pipeline import run_layer2_engine
 from ingress_layer.utils.translator import translate_to_english, local_english_to_indic

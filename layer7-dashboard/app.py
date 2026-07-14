@@ -23,12 +23,7 @@ from dotenv import load_dotenv
 # (e.g. `uvicorn app:app` run from inside this folder).
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
 ML_MODEL_DIR = os.path.join(ROOT_DIR, "ml_model")
-if ML_MODEL_DIR not in sys.path:
-    sys.path.insert(0, ML_MODEL_DIR)
-
 load_dotenv(dotenv_path=os.path.join(ROOT_DIR, ".env"))
 
 from ml_model.pipeline import run_layer2_engine

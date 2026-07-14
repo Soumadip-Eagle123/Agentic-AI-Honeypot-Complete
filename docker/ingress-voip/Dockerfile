@@ -19,6 +19,8 @@ RUN python -m spacy download en_core_web_sm
 
 COPY . .
 
+ENV PYTHONPATH=/app
+
 EXPOSE 8001
 
 CMD ["uvicorn", "real_time_call:app", "--host", "0.0.0.0", "--port", "8001", "--app-dir", "/app/ingress_layer/ingress_layer_1"]

@@ -18,9 +18,6 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 import sys
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.abspath(os.path.join(CURRENT_DIR, "..", ".."))
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
-
 from decision_gate.router import evaluate_layer3_rules
 from layer4_agent.app.orchestrator.persona_manager import get_boot_selected_persona
 
