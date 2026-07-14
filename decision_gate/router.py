@@ -55,23 +55,24 @@ HONEYPOT_STATE_MACHINE = compile_orchestrator_graph()
 
 async def evaluate_layer3_rules(raw_packet: dict) -> str:
     global HONEYPOT_STATE_MACHINE
-    
+
     user_id = raw_packet["user_id"]
     text_content = raw_packet["text"]
     turns = raw_packet["turns"]
     p_scam_computed = raw_packet["ml_signals"]["scam_probability"]
     tactic = raw_packet["ml_signals"]["manipulation_strategy"]
+    phone_number = raw_packet.get("phone_number")  # 🟢 NEW
 
     print(f"🔍 [LAYER 3 DEBUG] text='{text_content[:50]}' | p_scam={p_scam_computed} | turns={turns} | tactic={tactic}")
-    
-    memory_manager = ShortTermMemory(session_id=user_id, channel="telegram")
+
+    memory_manager = ShortTermMemory(session_id=user_id, channel="telegram", phone_number=phone_number)
     memory_manager.add_turn(sender="scammer", message=text_content, p_scam=p_scam_computed)
 
     force_graph_score = compute_force_graph_score(turns, p_scam_computed) 
 
     boot_persona = get_boot_selected_persona()
     tactic_lower = tactic.lower()
-    
+
     if p_scam_computed >= 0.75:
         # Dynamic switching logic
         if any(x in tactic_lower for x in ["tech", "support"]): selected_persona = "Raj"
