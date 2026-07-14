@@ -7,6 +7,7 @@ to maintain narrative alignment boundaries over real-time communication sockets.
 import re
 from langchain_core.messages import HumanMessage, AIMessage
 from layer4_agent.app.memory.sqlite_store import get_conversation
+from layer4_agent.app.orchestrator.persona_manager import PERSONAS
 
 def execute_layer4_cascade(compiled_graph, raw_context_dict: dict) -> str:
     """
@@ -25,10 +26,8 @@ def execute_layer4_cascade(compiled_graph, raw_context_dict: dict) -> str:
 
         for turn in db_history:
             if turn["sender"].lower() == "scammer":
-                # 🟢 FORCE CONTEXT IDENTITY: Tell the model explicitly that this is the scammer speaking
                 compiled_messages.append(HumanMessage(content=f"SCAMMER: {turn['message']}"))
             else:
-                # Tell the model explicitly that this was Margaret's previous reply
                 compiled_messages.append(AIMessage(content=f"{persona.upper()}: {turn['message']}"))
                 
     if not compiled_messages:
@@ -47,8 +46,10 @@ def execute_layer4_cascade(compiled_graph, raw_context_dict: dict) -> str:
     graph_output = compiled_graph.invoke(graph_state_inputs)
 
     final_reply_text = graph_output["messages"][-1].content
-
-    clean_reply = re.sub(rf"^{persona}:|^{persona.upper()}:|^{persona.lower()}:", "", str(final_reply_text)).strip()
+    persona_names = [p.lower() for p in PERSONAS.keys()]
+    pattern = rf"(?i)^({'|'.join(persona_names)}):\s*"
+    
+    clean_reply = re.sub(pattern, "", str(final_reply_text), flags=re.MULTILINE).strip()
 
     if not clean_reply:
         clean_reply = "Oh dear, I seem to have lost my train of thought there. Could you say that again?"

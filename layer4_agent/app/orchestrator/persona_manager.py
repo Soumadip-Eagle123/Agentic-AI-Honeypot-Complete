@@ -339,6 +339,8 @@ def get_persona_summary(name: str = "Margaret") -> str:
         f"Bank: {p['bank']}. Account Number: {p['account_number']}. Grandson: {p['grandson']}.\\n"
         f"Tone: {p['tone']}. Technical Literacy: {p['tech_literacy']}.\\n\\n"
         f"CRITICAL BEHAVIORAL EXECUTION MANDATES:\\n{rules_block}"
+        f"- NEVER prefix your response with your name (e.g., do NOT write '{name}: ...'). "
+        f"Output only the spoken message."
     )
 
 def is_agent_message(sender: str) -> bool:
