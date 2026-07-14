@@ -429,10 +429,10 @@ def list_captured_transcripts(username: str, current_user: dict = Depends(get_cu
     # 🟢 FIXED: Fetch ALL records for this session path seamlessly, 
     # capturing both production MTProto nodes and local simulation sandboxes.
     cursor.execute("""
-        SELECT session_id, timestamp, sender, message, p_scam AS scam_probability 
+        SELECT session_id, timestamp, sender, message, p_scam AS scam_probability, phone_number
         FROM conversation_turns 
         ORDER BY id ASC
-    """)
+    """)    
         
     rows = cursor.fetchall()
     conn.close()
@@ -443,7 +443,8 @@ def list_captured_transcripts(username: str, current_user: dict = Depends(get_cu
             "timestamp": r["timestamp"], 
             "sender": r["sender"], 
             "message": r["message"], 
-            "scam_probability": r["scam_probability"]
+            "scam_probability": r["scam_probability"],
+            "phone_number": r["phone_number"]
         } 
         for r in rows
     ]
