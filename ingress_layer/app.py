@@ -28,6 +28,14 @@ SESSION_TELEMETRY = {}
 
 # ─── MTPROTO INTERCEPTION LOGIC ──────────────────────────────────────────────
 
+def resolve_telethon_session_path(session_name: str) -> str:
+    session_dir = os.getenv("TELETHON_SESSION_DIR")
+    if session_dir:
+        os.makedirs(session_dir, exist_ok=True)
+        return os.path.join(session_dir, session_name)
+    return session_name
+
+
 def start_telegram_ingress_node(api_id: int, api_hash: str, layer3_router_func, session_name: str = "honeypot_user"):
     """
     Initializes and starts the persistent background client listener.
@@ -35,8 +43,8 @@ def start_telegram_ingress_node(api_id: int, api_hash: str, layer3_router_func, 
     global _LAYER3_CALLBACK_ROUTER
     _LAYER3_CALLBACK_ROUTER = layer3_router_func
 
-    # Spawns a persistent session file locally via the dynamic session_name path
-    client = TelegramClient(session_name, api_id, api_hash)
+    session_path = resolve_telethon_session_path(session_name)
+    client = TelegramClient(session_path, api_id, api_hash)
 
     @client.on(events.NewMessage(incoming=True, func=lambda e: e.is_private))
     async def auto_intercept_handler(event):

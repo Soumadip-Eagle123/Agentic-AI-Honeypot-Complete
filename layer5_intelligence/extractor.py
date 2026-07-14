@@ -1,4 +1,5 @@
 # layer5_intelligence/extractor.py
+import os
 import re
 import json
 import requests
@@ -20,7 +21,8 @@ try:
 except OSError:
     raise OSError("spaCy model not found. Run: python -m spacy download en_core_web_sm")
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
+_ollama_base = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+OLLAMA_URL = f"{_ollama_base}/api/generate"
 OLLAMA_MODEL = "qwen3:8b"
 
 # ─── Regex Patterns ───────────────────────────────────────────────────────────

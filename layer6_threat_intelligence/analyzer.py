@@ -1,6 +1,7 @@
 # layer6_threat_intelligence/analyzer.py
 
 import json
+import os
 import requests
 
 from layer4_agent.app.memory.sqlite_store import (
@@ -15,7 +16,8 @@ from layer6_threat_intelligence.schemas import (
     ThreatIntelligence
 )
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
+_ollama_base = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+OLLAMA_URL = f"{_ollama_base}/api/generate"
 OLLAMA_MODEL = "qwen3:8b"
 
 

@@ -28,7 +28,6 @@ if ROOT_DIR not in sys.path:
 ML_MODEL_DIR = os.path.join(ROOT_DIR, "ml_model")
 if ML_MODEL_DIR not in sys.path:
     sys.path.insert(0, ML_MODEL_DIR)
-DB_PATH = os.path.join(ROOT_DIR, "layer4_agent/app/memory/honeypot_conversations.db")
 
 load_dotenv(dotenv_path=os.path.join(ROOT_DIR, ".env"))
 
@@ -42,7 +41,8 @@ from telethon.errors import SessionPasswordNeededError, PhoneCodeInvalidError
 with layer4_app_namespace():
     from layer4_agent.app.orchestrator.fsm import compile_orchestrator_graph
 
-from layer4_agent.app.memory.sqlite_store import get_conversation, save_turn
+from layer4_agent.app.memory.sqlite_store import DB_PATH, get_conversation, save_turn
+from ingress_layer.app import resolve_telethon_session_path
 from layer4_agent.app_adapter import execute_layer4_cascade
 from passlib.context import CryptContext
 
@@ -68,7 +68,9 @@ def get_db():
     return conn
 
 def init_db():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     conn = get_db()
     cursor = conn.cursor()
     # 🟢 Schema is now perfectly aligned with your INSERT statements
@@ -229,7 +231,11 @@ async def setup_telegram_link(payload: SetupLinkPayload):
     if not final_id or not final_hash:
          raise HTTPException(status_code=400, detail="Handshake structural breakdown: API parameters unresolved.")
 
-    client = TelegramClient(f"pending_{payload.username}", final_id, final_hash)
+    client = TelegramClient(
+        resolve_telethon_session_path(f"pending_{payload.username}"),
+        final_id,
+        final_hash,
+    )
     await client.connect()
     
     if await client.is_user_authorized():
@@ -466,4 +472,4 @@ def wipe_evidence_locker(username: str, current_user: dict = Depends(get_current
 if __name__ == "__main__":
     import uvicorn
     print("🚀 CORE OPERATION BACKEND ONLINE :: AGENT BOUNDARY BRIDGE ENFORCED")
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8000)

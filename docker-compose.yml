@@ -1,0 +1,173 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: honeypot-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - honeypot-net
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: honeypot-ollama-init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - honeypot-net
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull qwen3:8b || true"]
+    restart: "no"
+
+  init-models:
+    build:
+      context: .
+      dockerfile: docker/layer7-api/Dockerfile
+    container_name: honeypot-init-models
+    volumes:
+      - ml-models:/app/ml_model/models
+    entrypoint: ["/bin/bash", "/app/docker/init-models.sh"]
+    restart: "no"
+
+  layer7-api:
+    build:
+      context: .
+      dockerfile: docker/layer7-api/Dockerfile
+    container_name: honeypot-layer7-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SQLITE_DB_PATH: /data/honeypot_conversations.db
+      TELETHON_SESSION_DIR: /data/sessions
+      OLLAMA_BASE_URL: http://ollama:11434
+    volumes:
+      - honeypot-data:/data
+      - telethon-sessions:/data/sessions
+      - ml-models:/app/ml_model/models
+    ports:
+      - "8000:8000"
+    depends_on:
+      ollama:
+        condition: service_healthy
+      init-models:
+        condition: service_completed_successfully
+    networks:
+      - honeypot-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/personas')"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  layer5-api:
+    build:
+      context: .
+      dockerfile: docker/layer5-api/Dockerfile
+    container_name: honeypot-layer5-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SQLITE_DB_PATH: /data/honeypot_conversations.db
+      OLLAMA_BASE_URL: http://ollama:11434
+    volumes:
+      - honeypot-data:/data
+      - ml-models:/app/ml_model/models
+    ports:
+      - "8005:8005"
+    depends_on:
+      ollama:
+        condition: service_healthy
+      init-models:
+        condition: service_completed_successfully
+    networks:
+      - honeypot-net
+
+  layer6-api:
+    build:
+      context: .
+      dockerfile: docker/layer6-api/Dockerfile
+    container_name: honeypot-layer6-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SQLITE_DB_PATH: /data/honeypot_conversations.db
+      OLLAMA_BASE_URL: http://ollama:11434
+    volumes:
+      - honeypot-data:/data
+      - ml-models:/app/ml_model/models
+    ports:
+      - "8006:8006"
+    depends_on:
+      ollama:
+        condition: service_healthy
+      init-models:
+        condition: service_completed_successfully
+    networks:
+      - honeypot-net
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+    container_name: honeypot-frontend
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      layer7-api:
+        condition: service_healthy
+    networks:
+      - honeypot-net
+
+  ingress-voip:
+    profiles:
+      - voip
+    build:
+      context: .
+      dockerfile: docker/ingress-voip/Dockerfile
+    container_name: honeypot-ingress-voip
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+    ports:
+      - "8001:8001"
+    depends_on:
+      ollama:
+        condition: service_healthy
+      layer7-api:
+        condition: service_healthy
+    networks:
+      - honeypot-net
+    # For GPU acceleration, uncomment and adjust for your host:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+networks:
+  honeypot-net:
+    driver: bridge
+
+volumes:
+  honeypot-data:
+  telethon-sessions:
+  ml-models:
+  ollama-data:
