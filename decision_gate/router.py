@@ -13,13 +13,6 @@ import threading
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
 
-for folder in ["ml_model", "layer4_agent", "layer5_intelligence", "layer6_threat_intelligence"]:
-    dir_path = os.path.join(ROOT_DIR, folder)
-    if dir_path not in sys.path:
-        sys.path.insert(0, dir_path)
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
-
 _original_app_module = sys.modules.get('app')
 sys.modules['app'] = __import__('layer4_agent.app', fromlist=['*'])
 

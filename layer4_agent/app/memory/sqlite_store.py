@@ -4,12 +4,16 @@ import json
 import os
 from datetime import datetime
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "honeypot_conversations.db")
+DB_PATH = os.getenv(
+    "SQLITE_DB_PATH",
+    os.path.join(os.path.dirname(__file__), "honeypot_conversations.db"),
+)
 
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
@@ -19,6 +23,9 @@ def _column_exists(cursor, table: str, column: str) -> bool:
 
 
 def initialize_db():
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
