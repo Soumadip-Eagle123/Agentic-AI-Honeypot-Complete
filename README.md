@@ -1,6 +1,17 @@
 # 🕵️‍♂️ Agentic AI Honeypot: Autonomous Conversational Scam Baiting System
 
+<div style="float:right; max-width:160px; margin:0 0 10px 10px;">
+    <img src="resources/Screenshot_2026-07-28_22-43-20.png" alt="Club Logo" style="width:100%; height:auto; border-radius:8px;">
+</div>
+
 An advanced, multi-layered agentic defense framework engineered to intercept, identify, and actively neutralize financial scammers in real-time. Instead of acting as a static text filter, this system treats incoming malicious attacks as evolving narratives. It deploys an autonomous state-machine agent that traps fraudsters in stalling conversation loops, protects high-risk populations, enforces anti-prompt-injection walls, and extracts structured threat intelligence for Security Operations Centers (SOC).
+
+## Demo
+
+<video controls style="max-width:100%; display:block; margin:0.5rem 0 1rem 0;">
+    <source src="resources/demo.mp4" type="video/mp4">
+    Your browser may not support inline MP4 playback. Download the demo: [Demo Video](resources/demo.mp4)
+</video>
 
 ---
 
