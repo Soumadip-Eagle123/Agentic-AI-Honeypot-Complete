@@ -96,6 +96,8 @@ export const interceptionApi = {
 
   verifyCode: (username, code) =>
     api.post("/interception/verify-code", { username, code }),
+  unlinkSession: () => api.post("/interception/unlink-telegram"),
+  sessionStatus: () => api.get("/interception/session-status"),
 };
 
 // 🟢 NEW: Decision Gate engine lifecycle — persona listing, boot, status polling.

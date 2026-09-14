@@ -8,6 +8,7 @@ import asyncio
 import base64
 import json
 import jwt
+import glob
 
 from fastapi import FastAPI, HTTPException, Depends, status, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,13 +17,11 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 
 # --- Dynamic Path Configuration ---
-# 🟢 FIXED: moved ABOVE the ml_model/decision_gate/layer4_agent imports below.
-# ROOT_DIR must be on sys.path before any of those packages are importable —
-# this previously ran AFTER those imports and would crash on boot with
-# ModuleNotFoundError under any launch method where cwd = layer7-dashboard/
-# (e.g. `uvicorn app:app` run from inside this folder).
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
 ML_MODEL_DIR = os.path.join(ROOT_DIR, "ml_model")
 load_dotenv(dotenv_path=os.path.join(ROOT_DIR, ".env"))
 
@@ -36,7 +35,7 @@ from telethon.errors import SessionPasswordNeededError, PhoneCodeInvalidError
 with layer4_app_namespace():
     from layer4_agent.app.orchestrator.fsm import compile_orchestrator_graph
 
-from layer4_agent.app.memory.sqlite_store import DB_PATH, get_conversation, save_turn
+from layer4_agent.app.memory.sqlite_store import DB_PATH, get_connection, get_conversation, save_turn
 from ingress_layer.app import resolve_telethon_session_path
 from layer4_agent.app_adapter import execute_layer4_cascade
 from passlib.context import CryptContext
@@ -68,25 +67,54 @@ def init_db():
         os.makedirs(db_dir, exist_ok=True)
     conn = get_db()
     cursor = conn.cursor()
-    # 🟢 Schema is now perfectly aligned with your INSERT statements
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS web_users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             role TEXT DEFAULT 'user',
-            created_at TEXT
+            created_at TEXT NOT NULL
         )
     """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS user_telegram_configs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER,
-            api_id INTEGER,
-            api_hash TEXT,
-            phone TEXT,
+            user_id INTEGER NOT NULL,
+            api_id INTEGER NOT NULL,
+            api_hash TEXT NOT NULL,
+            phone TEXT NOT NULL,
             is_active INTEGER DEFAULT 0,
             FOREIGN KEY(user_id) REFERENCES web_users(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversation (
+            session_id TEXT PRIMARY KEY,
+            phone_number TEXT,
+            channel TEXT DEFAULT 'telegram',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversation_turns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            turn_number INTEGER NOT NULL,
+            sender TEXT NOT NULL,
+            message TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            p_scam REAL DEFAULT 0.0,
+            channel TEXT DEFAULT 'telegram',
+            phone_number TEXT
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS intelligence_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL UNIQUE,
+            report_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
         )
     """)
     cursor.execute("""
@@ -110,7 +138,7 @@ init_db()
 class UserRegister(BaseModel):
     username: str
     password: str
-    role: Optional[str] = "user"  # user | developer
+    role: Optional[str] = "user"
 
 class SetupLinkPayload(BaseModel):
     username: str
@@ -126,19 +154,16 @@ class SandboxTurnPayload(BaseModel):
     persona: str
     message: str
     session_id: str
+
 class BootEnginePayload(BaseModel):
     persona: str
 
-# --- JWT Abstraction Engine Shortcut (Simulated Secure Auth Wrapper) ---
+# --- JWT Configuration & Security ---
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "CYBER_PERIMETER_SECURE_TOKEN_STRING")
 JWT_ALGORITHM = "HS256"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/v1/auth/login")
 
-# Replace your current mock_encode_jwt function with this real one:
 def create_access_token(username: str, role: str) -> str:
-    """
-    Creates a cryptographically signed JWT.
-    """
     now = datetime.now(timezone.utc)
     payload = {
         "sub": username,
@@ -150,7 +175,6 @@ def create_access_token(username: str, role: str) -> str:
 
 def get_current_user_context(token: str = Depends(oauth2_scheme)):
     try:
-        # Decode the token using the actual library
         payload = jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
         return {
             "username": payload["sub"], 
@@ -162,7 +186,7 @@ def get_current_user_context(token: str = Depends(oauth2_scheme)):
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Session signature invalid.")
 
-# --- API Endpoints Matching Frontend Router Contract ---
+# --- API Endpoints ---
 
 @app.post("/api/v1/auth/register", tags=["Authentication"])
 def register_operator(payload: UserRegister):
@@ -178,12 +202,12 @@ def register_operator(payload: UserRegister):
     except sqlite3.IntegrityError:
         conn.close()
         raise HTTPException(status_code=400, detail="Operator ID already registered on file.")
-    conn.close()
+    finally:
+        conn.close()
     return {"status": "success", "message": "Access account provisioned successfully."}
 
 @app.post("/api/v1/auth/login", tags=["Authentication"])
 def login_operator(username: str = Form(...), password: str = Form(...)):
-    # 🟢 FIXED: Changed from fastapi.Form to Form
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM web_users WHERE username = ?", (username,))
@@ -219,7 +243,6 @@ def update_credentials(payload: dict, current_user: dict = Depends(get_current_u
 
 @app.post("/api/v1/interception/setup-link", tags=["Ingress Handshake"])
 async def setup_telegram_link(payload: SetupLinkPayload):
-    # Safe fallback lookup hooks if dynamic properties are bypassed by dev inputs
     final_id = payload.api_id if payload.api_id != 0 else int(os.getenv("TELEGRAM_API_ID", 0))
     final_hash = payload.api_hash if payload.api_hash.strip() else os.getenv("TELEGRAM_API_HASH")
 
@@ -234,8 +257,6 @@ async def setup_telegram_link(payload: SetupLinkPayload):
     await client.connect()
     
     if await client.is_user_authorized():
-        # Leftover session from a prior successful-but-uncleaned attempt —
-        # skip straight to "linked" instead of requesting a fresh code.
         await client.disconnect()
         return {"status": "linked", "message": "Session already authorized from a previous handshake."}
     
@@ -254,7 +275,7 @@ async def setup_telegram_link(payload: SetupLinkPayload):
         "timestamp": time.time()
     }
     
-    print(f"⚙️ [MTProto Handshake Init]: Dispatched login request code trigger sequence for phone -> {payload.phone}")
+    print(f"⚙️ [MTProto Handshake Init]: Dispatched login request code for phone -> {payload.phone}")
     return {"status": "awaiting_verification", "message": "MTProto authorization handshake initiated."}
 
 @app.post("/api/v1/interception/verify-code", tags=["Ingress Handshake"])
@@ -272,8 +293,6 @@ async def verify_telegram_code(payload: VerifyCodePayload):
     except PhoneCodeInvalidError:
         raise HTTPException(status_code=400, detail="Verification code rejected by Telegram.")
     except SessionPasswordNeededError:
-        # Account has 2FA enabled — needs a follow-up password step this
-        # endpoint doesn't collect yet. Flag it rather than silently failing.
         await client.disconnect()
         raise HTTPException(
             status_code=400,
@@ -282,9 +301,8 @@ async def verify_telegram_code(payload: VerifyCodePayload):
     finally:
         await client.disconnect()
         
-    print(f"🟢 [DAEMON ACTIVATED]: Core wrapper successfully authenticated session mapping code: {payload.code}")
+    print(f"🟢 [DAEMON ACTIVATED]: Core wrapper authenticated code successfully: {payload.code}")
     
-    # Store finalized parameter tracking configuration
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT id FROM web_users WHERE username = ?", (payload.username,))
@@ -300,9 +318,9 @@ async def verify_telegram_code(payload: VerifyCodePayload):
         conn.commit()
     conn.close()
     
-    # Clean temporary runtime transaction workspace states
     TELEGRAM_HANDSHAKE_CACHE.pop(payload.username, None)
     return {"status": "linked", "message": "Persistent container background client listening worker node safely detached."}
+
 @app.get("/api/v1/personas", tags=["Configuration"])
 def list_personas():
     from layer4_agent.app.orchestrator.persona_manager import PERSONAS
@@ -328,11 +346,14 @@ def boot_engine(payload: BootEnginePayload, current_user: dict = Depends(get_cur
 
     try:
         from decision_gate.router import start_engine
-        # 🟢 Decrypt here, at the point of use — never write the plaintext
-        # api_hash back to disk or logs, only pass it in-memory to start_engine.
         decrypted_hash = decrypt_secret(row["api_hash"])
         target_session = f"pending_{current_user['username']}"
-        return start_engine(persona=payload.persona, api_id=row["api_id"], api_hash=decrypted_hash, session_name=target_session)
+        return start_engine(
+            persona=payload.persona, 
+            api_id=row["api_id"], 
+            api_hash=decrypted_hash, 
+            session_name=target_session
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -346,37 +367,24 @@ def engine_status(current_user: dict = Depends(get_current_user_context)):
 
 @app.post("/api/v1/developer/sandbox_turn", tags=["Developer Simulation"])
 def execute_sandbox_simulation_turn(payload: SandboxTurnPayload):
-    """
-    Routes the mocked scam string through the SAME stack production uses:
-    Layer 2 (ml_model classifier) -> Layer 3 (scoring rule) -> Layer 4
-    (compiled LangGraph agent). The only override versus production is
-    persona: Layer 3 normally auto-swaps personas by detected tactic, but
-    the playground exists specifically to force-test one persona regardless
-    of what the classifier thinks the tactic is.
-    """
     existing_turns = get_conversation(payload.session_id)
     turns = (len(existing_turns) // 2) + 1
 
-    # Layer 2 — real ML signal extraction (was: keyword if/elif stub)
     ml_signals = run_layer2_engine(payload.message)
     p_scam_computed = ml_signals["scam_probability"]
 
-    # Layer 3 — identical escalation rule the live Telegram router uses
     force_graph_score = compute_force_graph_score(turns, p_scam_computed)
 
-    # 🟡 sender MUST be exactly "scammer" (lowercase-matched) — app_adapter.py's
-    # hydration does `if turn["sender"].lower() == "scammer": HumanMessage(...)`
-    # with an EXACT string check, not a substring/contains check. Anything else
-    # (e.g. "scammer_script", matching the frontend's display label) silently
-    # gets miscategorized as an AIMessage on graph rehydration, which corrupts
-    # the conversation history the agent sees on turn 2+.
+    # Turn for scammer input
     save_turn(
-        session_id=payload.session_id, turn_number=len(existing_turns) + 1,
-        sender="scammer", message=payload.message,
-        p_scam=p_scam_computed, channel="sandbox",
+        session_id=payload.session_id,
+        turn_number=len(existing_turns) + 1,
+        sender="scammer",
+        message=payload.message,
+        p_scam=p_scam_computed,
+        channel="sandbox",
     )
 
-    # Layer 4 — real compiled agent graph, persona pinned to developer's choice
     ai_reply = execute_layer4_cascade(_SANDBOX_GRAPH, {
         "user_id": payload.session_id,
         "message_text": payload.message,
@@ -388,17 +396,20 @@ def execute_sandbox_simulation_turn(payload: SandboxTurnPayload):
         print("⚠️ [SANDBOX GUARD]: Layer 4 returned a blank reply — substituting stall fallback.")
         ai_reply = "Oh dear, I think the call dropped for a second there. Could you say that again?"
 
+    # Turn for persona reply
     save_turn(
-        session_id=payload.session_id, turn_number=len(existing_turns) + 2,
-        sender=payload.persona, message=ai_reply,
-        p_scam=force_graph_score, channel="sandbox",
+        session_id=payload.session_id,
+        turn_number=len(existing_turns) + 2,
+        sender=payload.persona,
+        message=ai_reply,
+        p_scam=force_graph_score,
+        channel="sandbox",
     )
 
-    # Mirror into layer7's own conversations table so it shows up identically
-    # in the Consumer "Intercepted Chat Logs" panel
+    # Mirror into conversations table for UI display
     conn = get_db()
     cursor = conn.cursor()
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     cursor.execute(
         "INSERT INTO conversations (username, session_id, timestamp, sender, message, scam_probability) VALUES (?, ?, ?, ?, ?, ?)",
         ("developer_sandbox", payload.session_id, now_str, "Scammer", payload.message, p_scam_computed),
@@ -419,16 +430,13 @@ def execute_sandbox_simulation_turn(payload: SandboxTurnPayload):
 
 @app.get("/api/v1/history/{username}", tags=["Auditing Locker"])
 def list_captured_transcripts(username: str, current_user: dict = Depends(get_current_user_context)):
-    # Protect routing boundaries by enforcing multi-tenant isolation rules
     if current_user["role"] != "developer" and current_user["username"] != username:
         raise HTTPException(status_code=403, detail="Privilege violation. Access block engaged.")
 
     conn = get_db()
-    conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     
-    # 🟢 FIXED: Fetch ALL records for this session path seamlessly, 
-    # capturing both production MTProto nodes and local simulation sandboxes.
+    # Reads from conversation_turns directly
     cursor.execute("""
         SELECT session_id, timestamp, sender, message, p_scam AS scam_probability, phone_number
         FROM conversation_turns 
@@ -453,18 +461,94 @@ def list_captured_transcripts(username: str, current_user: dict = Depends(get_cu
 @app.delete("/api/v1/history/clear/{username}", tags=["Auditing Locker"])
 def wipe_evidence_locker(username: str, current_user: dict = Depends(get_current_user_context)):
     if current_user["role"] != "developer" and current_user["username"] != username:
-         raise HTTPException(status_code=403, detail="Privilege violation. Access block engaged.")
+        raise HTTPException(status_code=403, detail="Privilege violation. Access block engaged.")
          
-    target_user = "developer_sandbox" if current_user["role"] == "developer" else username
-    
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("DELETE FROM conversations WHERE username = ?", (target_user,))
-    conn.commit()
-    conn.close()
+    
+    try:
+        if current_user["role"] == "developer":
+            # Wipe developer sandbox entries
+            cursor.execute("DELETE FROM conversations WHERE username = 'developer_sandbox'")
+            cursor.execute("DELETE FROM conversation_turns WHERE channel = 'sandbox'")
+        else:
+            # Wipe everything from the database tables storing conversational evidence
+            cursor.execute("DELETE FROM conversation_turns")
+            cursor.execute("DELETE FROM conversation")
+            cursor.execute("DELETE FROM intelligence_reports")
+            cursor.execute("DELETE FROM conversations")
+        
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        conn.close()
+        raise HTTPException(status_code=500, detail=f"Database wipe failed: {e}")
+    finally:
+        conn.close()
+
     return {"status": "success", "message": "Pristine clear operation executed on targeted metrics."}
 
 if __name__ == "__main__":
     import uvicorn
     print("🚀 CORE OPERATION BACKEND ONLINE :: AGENT BOUNDARY BRIDGE ENFORCED")
     uvicorn.run(app, host="0.0.0.0", port=8000)
+
+@app.get("/api/v1/interception/session-status", tags=["Ingress Handshake"])
+def get_telegram_session_status(current_user: dict = Depends(get_current_user_context)):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT c.phone, c.is_active FROM user_telegram_configs c
+        JOIN web_users u ON u.id = c.user_id
+        WHERE u.username = ?
+    """, (current_user["username"],))
+    row = cursor.fetchone()
+    conn.close()
+
+    if row and row["is_active"] == 1:
+        return {"linked": True, "phone": row["phone"]}
+    return {"linked": False, "phone": None}
+
+@app.post("/api/v1/interception/unlink-telegram", tags=["Ingress Handshake"])
+async def unlink_telegram_session(current_user: dict = Depends(get_current_user_context)):
+    username = current_user["username"]
+    
+    # 1. Update database state
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM web_users WHERE username = ?", (username,))
+    uid = cursor.fetchone()
+    if uid:
+        cursor.execute("UPDATE user_telegram_configs SET is_active = 0 WHERE user_id = ?", (uid["id"],))
+        conn.commit()
+    conn.close()
+
+    # 2. Evict from memory cache if a handshake was in progress
+    TELEGRAM_HANDSHAKE_CACHE.pop(username, None)
+
+    # 3. Locate and delete session files on disk
+    base_session_path = resolve_telethon_session_path(f"pending_{username}")
+    session_patterns = [
+        f"{base_session_path}.session",
+        f"{base_session_path}.session-journal",
+        f"{resolve_telethon_session_path(username)}.session",
+        f"{resolve_telethon_session_path(username)}.session-journal",
+        f"{resolve_telethon_session_path('honeypot_user')}.session",
+        f"{resolve_telethon_session_path('honeypot_user')}.session-journal"
+    ]
+
+    deleted_files = []
+    for pattern in session_patterns:
+        for file_path in glob.glob(pattern):
+            try:
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+                    deleted_files.append(file_path)
+            except Exception as e:
+                print(f"⚠️ [SESSION UNLINK] Failed to remove {file_path}: {e}")
+
+    return {
+        "status": "unlinked",
+        "message": "Telegram session terminated and local session store purged.",
+        "purged_files": deleted_files
+    }

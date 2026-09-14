@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { Radio, Trash2, PhoneCall, ShieldAlert, Link2, CheckCircle2 } from "lucide-react";
+import { Radio, Trash2, PhoneCall, ShieldAlert, Link2, CheckCircle2, Unlink } from "lucide-react";
 import GlassCard from "../components/GlassCard.jsx";
 import StatusPill from "../components/StatusPill.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -22,6 +22,7 @@ export default function ConsumerDashboard() {
   const [code, setCode] = useState("");
   const [linkError, setLinkError] = useState(null);
   const [linkBusy, setLinkBusy] = useState(false);
+  const [unlinkBusy, setUnlinkBusy] = useState(false);
 
   const [logs, setLogs] = useState([]);
   const [logsError, setLogsError] = useState(null);
@@ -31,13 +32,26 @@ export default function ConsumerDashboard() {
   const [wipeBusy, setWipeBusy] = useState(false);
   const [wipeStatus, setWipeStatus] = useState(null);
 
-  // 🟢 NEW: Decision Gate / Layer 3-6 engine state
   const [personas, setPersonas] = useState([]);
   const [selectedPersona, setSelectedPersona] = useState(null);
   const [engineRunning, setEngineRunning] = useState(false);
   const [engineBusy, setEngineBusy] = useState(false);
   const [engineError, setEngineError] = useState(null);
   const [engineStatusLoading, setEngineStatusLoading] = useState(false);
+
+  // Check if session is already linked on boot
+  useEffect(() => {
+    interceptionApi.sessionStatus()
+      .then(({ data }) => {
+        if (data?.linked) {
+          setStage("linked");
+          if (data.phone) setForm((f) => ({ ...f, phone: data.phone }));
+        }
+      })
+      .catch(() => {
+        // Fallback: remains idle if check fails
+      });
+  }, []);
 
   const loadLogs = useCallback(async () => {
     setLogsLoading(true);
@@ -60,13 +74,10 @@ export default function ConsumerDashboard() {
     loadLogs();
   }, [loadLogs]);
 
-  // 🟢 NEW: Once Telegram is linked, pull the persona roster and current
-  // engine status so a page refresh doesn't lose track of a live-running engine.
   useEffect(() => {
     if (stage !== "linked") return;
 
     let cancelled = false;
-
     setEngineStatusLoading(true);
     Promise.all([engineApi.listPersonas(), engineApi.status()])
       .then(([personasRes, statusRes]) => {
@@ -115,6 +126,23 @@ export default function ConsumerDashboard() {
     }
   }
 
+  async function handleUnlinkSession() {
+    if (!window.confirm("Disconnect Telegram? This deletes the active session file and resets monitoring.")) {
+      return;
+    }
+    setUnlinkBusy(true);
+    try {
+      await interceptionApi.unlinkSession();
+      setStage("idle");
+      setCode("");
+      setEngineRunning(false);
+    } catch (err) {
+      alert(err?.response?.data?.detail || "Failed to disconnect Telegram session.");
+    } finally {
+      setUnlinkBusy(false);
+    }
+  }
+
   async function handleWipe() {
     setWipeBusy(true);
     setWipeStatus(null);
@@ -133,8 +161,6 @@ export default function ConsumerDashboard() {
     }
   }
 
-  // 🟢 NEW: Fires decision_gate/router.py's start_engine() via the boot-engine
-  // endpoint, arming the chosen baseline persona before Telethon comes online.
   async function handleBootEngine() {
     if (!selectedPersona) return;
     setEngineBusy(true);
@@ -234,16 +260,24 @@ export default function ConsumerDashboard() {
               </button>
             </form>
           ) : (
-            <div className="flex items-center gap-3 rounded-md border border-neon-dim/30 bg-neon-soft/40 p-3 text-sm text-neon-bright">
-              <Radio size={16} className="animate-flicker" />
-              Background surveillance daemon is active for {form.phone || "your linked number"}.
+            <div className="space-y-3">
+              <div className="flex items-center gap-3 rounded-md border border-neon-dim/30 bg-neon-soft/40 p-3 text-sm text-neon-bright">
+                <Radio size={16} className="animate-flicker" />
+                Background surveillance daemon is active for {form.phone || "your linked number"}.
+              </div>
+              <button
+                type="button"
+                onClick={handleUnlinkSession}
+                disabled={unlinkBusy}
+                className="btn-danger flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-xs uppercase tracking-wider"
+              >
+                <Unlink size={14} />
+                {unlinkBusy ? "Clearing session…" : "Disconnect Telegram Session"}
+              </button>
             </div>
           )}
         </GlassCard>
 
-        {/* 🟢 NEW: Persona selection + engine boot — gated behind a successful
-            Telegram link, since start_engine() hard-requires TELEGRAM_API_ID/HASH
-            to already be resolvable and will 400 without a persona picked. */}
         {stage === "linked" && (
           <GlassCard
             eyebrow="Decision Gate :: Layers 3-6"
@@ -363,8 +397,6 @@ export default function ConsumerDashboard() {
         ) : (
           <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
             {Object.entries(grouped).map(([sessionId, turns]) => {
-              // 🟢 NEW: phone_number is session-level — same across all turns,
-              // so just read it off the first turn in the group.
               const phoneNumber = turns[0]?.phone_number;
               return (
                 <div key={sessionId} className="rounded-md border border-neon-dim/15 p-3">

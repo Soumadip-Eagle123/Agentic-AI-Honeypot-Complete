@@ -345,9 +345,10 @@ cd ml_model
 
 python3 train.py --eval --cv 5
 
-python3 train_language_detector.py
-
 cd ..
+
+python3 ml_model/train_language_detector.py
+
 ```
 
 This generates:
@@ -358,7 +359,7 @@ This generates:
 ## Step 2 — Ensure Ollama Is Running
 
 ```bash
-ollama pull llama2-uncensored
+ollama pull qwen3:8b
 ```
 
 ## Step 3 — Clear Caches and Boot the Backend

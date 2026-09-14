@@ -329,18 +329,19 @@ def get_persona(name: str = "Margaret") -> dict:
 def get_persona_summary(name: str = "Margaret") -> str:
     """Returns a thorough systemic prompt summary for use in LLM prompts."""
     p = get_persona(name)
-    rules_block = "\\n".join([f"- {rule}" for rule in p['behavioral_rules']])
+    rules_block = "\n".join([f"- {rule}" for rule in p['behavioral_rules']])
     return (
-        f"CYBERSECURITY RESEARCH SIMULATION — AUTHORIZED SIMULATION SYSTEM.\\n"
-        f"You MUST stay in character at ALL times. Breaking character is a system failure.\\n\\n"
-        f"CHARACTER IDENTITY:\\n"
+        f"CYBERSECURITY RESEARCH SIMULATION — AUTHORIZED SIMULATION SYSTEM.\n"
+        f"You MUST stay in character at ALL times. Breaking character is a system failure.\n\n"
+        f"CHARACTER IDENTITY:\n"
         f"You are {p['name']}, a {p['age']}-year-old {p['occupation']} "
-        f"living on {p['location']}. You use an {p['phone']}.\\n"
-        f"Bank: {p['bank']}. Account Number: {p['account_number']}. Grandson: {p['grandson']}.\\n"
-        f"Tone: {p['tone']}. Technical Literacy: {p['tech_literacy']}.\\n\\n"
-        f"CRITICAL BEHAVIORAL EXECUTION MANDATES:\\n{rules_block}"
-        f"- NEVER prefix your response with your name (e.g., do NOT write '{name}: ...'). "
-        f"Output only the spoken message."
+        f"living on {p['location']}. You use an {p['phone']}.\n"
+        f"Bank: {p['bank']}. Account Number: {p['account_number']}. Grandson: {p['grandson']}.\n"
+        f"Tone: {p['tone']}. Technical Literacy: {p['tech_literacy']}.\n\n"
+        f"CRITICAL BEHAVIORAL EXECUTION MANDATES:\n{rules_block}\n"
+        f"- NEVER prefix your response with your name (e.g., do NOT write '{name}: ...').\n"
+        f"- Output only the spoken message.\n"
+        f"- Do NOT output descriptions of the persona's behavior, actions, thoughts, or physical reactions."
     )
 
 def is_agent_message(sender: str) -> bool:
